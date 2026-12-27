@@ -4,12 +4,30 @@ export interface Reading {
   /** First day of the reading, YYYY-MM-DD in the reader's own time zone. */
   date: string;
   passage: string;
+  /** This reading's own episode; without one the playlist is used. */
+  podcast?: string;
 }
 
 export interface Schedule {
   title: string;
+  /** YouTube playlist that accompanies the plan. */
+  podcast?: string;
   readings: Reading[];
 }
+
+/** Only YouTube links are accepted, since the button says that is where it goes. */
+export function podcastUrl(link: unknown): string | undefined {
+  if (!link) return undefined;
+  const text = String(link);
+  const url = URL.canParse(text) ? new URL(text) : null;
+  if (url?.protocol !== 'https:' || !/^((www|m|music)\.)?youtube\.com$|^youtu\.be$/.test(url.hostname)) {
+    console.warn(`Ignoring podcast link that is not a YouTube address: ${link}`);
+    return undefined;
+  }
+  return url.href;
+}
+
+export const podcastFor = (s: Schedule, i: number) => podcastUrl(s.readings[i].podcast) ?? podcastUrl(s.podcast);
 
 export function validateSchedule(data: unknown): Schedule {
   const s = data as Schedule;
@@ -18,7 +36,7 @@ export function validateSchedule(data: unknown): Schedule {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || Number.isNaN(Date.parse(r.date))) throw new Error(`Bad date in schedule: "${r.date}"`);
     parseReference(r.passage);
   }
-  return { title: s.title ?? '', readings: [...s.readings].sort((a, b) => a.date.localeCompare(b.date)) };
+  return { title: s.title ?? '', podcast: s.podcast, readings: [...s.readings].sort((a, b) => a.date.localeCompare(b.date)) };
 }
 
 export function localDate(d: Date): string {

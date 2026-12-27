@@ -7,6 +7,15 @@ export interface Settings {
   version: Version;
 }
 
+/** Browser storage, or a stand-in where the browser forbids it. */
+export function storage(): Pick<Storage, 'getItem' | 'setItem'> {
+  try {
+    return localStorage;
+  } catch {
+    return { getItem: () => null, setItem: () => {} };
+  }
+}
+
 const KEY = 'settings';
 
 export function loadSettings(store: Pick<Storage, 'getItem'>): Settings {

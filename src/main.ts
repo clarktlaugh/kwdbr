@@ -5,14 +5,14 @@ import '@fontsource/im-fell-english-sc/latin-400.css';
 import './style.css';
 import { isNative, loadPassage, loadSchedule } from './content/load';
 import type { Passage, Version } from './content/passage';
-import { currentIndex, dateLabel, localDate, startsLabel, type Schedule } from './content/schedule';
+import { currentIndex, dateLabel, localDate, podcastFor, startsLabel, type Schedule } from './content/schedule';
 import { PageTextures } from './pages';
 import { Desk } from './scene/desk';
-import { FONT, loadSettings, saveSettings } from './settings';
+import { FONT, loadSettings, saveSettings, storage } from './settings';
 import { BODY, pageOfWord, typeset, type Page } from './typeset';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const settings = loadSettings(localStorage);
+const settings = loadSettings(storage());
 
 let schedule: Schedule;
 let today = '';
@@ -27,6 +27,7 @@ let request = 0;
 const canvas = $<HTMLCanvasElement>('scene');
 const desk = new Desk(canvas);
 const textures = new PageTextures(desk.renderer);
+if (import.meta.env.DEV) Object.assign(window, { desk, beginTurn: (d: 1 | -1) => beginTurn(d) });
 
 // ------------------------------------------------------------------ typesetting
 const ctx = document.createElement('canvas').getContext('2d')!;
@@ -168,6 +169,11 @@ async function openReading(index: number, version: Version = settings.version, k
   mirrorText(next);
   $('desk-title').textContent = reference;
   $('desk-date').textContent = today < schedule.readings[0].date && index === 0 ? startsLabel(schedule.readings[0].date) : dateLabel(schedule, index);
+  const podcast = podcastFor(schedule, index);
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('.podcast')) {
+    a.hidden = !podcast;
+    if (podcast) a.href = podcast;
+  }
   document.title = `${reference} · Daily Bible Reading`;
   requestLayout();
 }
@@ -298,7 +304,7 @@ function resizeText(dir: 1 | -1): void {
   const size = Math.min(FONT.max, Math.max(FONT.min, settings.fontSize + dir * FONT.step));
   if (size === settings.fontSize) return;
   settings.fontSize = size;
-  saveSettings(localStorage, settings);
+  saveSettings(storage(), settings);
   requestLayout();
 }
 
@@ -317,7 +323,7 @@ $('larger').onclick = () => resizeText(1);
 for (const b of document.querySelectorAll<HTMLElement>('[data-version]'))
   b.onclick = () => {
     settings.version = b.dataset.version as Version;
-    saveSettings(localStorage, settings);
+    saveSettings(storage(), settings);
     void openReading(reading, settings.version, false);
   };
 for (const b of document.querySelectorAll<HTMLElement>('[data-dialog]'))

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { italicRuns, kjvPassage, parseEsvText, type KjvBook } from '../src/content/passage';
 import { bookSlug, parseReference } from '../src/content/reference';
-import { currentIndex, dateLabel, localDate, validateSchedule } from '../src/content/schedule';
+import { currentIndex, dateLabel, localDate, podcastFor, validateSchedule } from '../src/content/schedule';
 
 const json = (p: string) => JSON.parse(readFileSync(new URL(`../public/content/${p}`, import.meta.url), 'utf8'));
 const schedule = validateSchedule(json('schedule.json'));
@@ -44,6 +44,19 @@ describe('schedule', () => {
     expect(dateLabel(schedule, 4)).toBe('January 29 – February 4');
     const daily = validateSchedule({ readings: [{ date: '2027-01-02', passage: 'Genesis 2' }, { date: '2027-01-01', passage: 'Genesis 1' }] });
     expect(dateLabel(daily, 0)).toBe('January 1');
+  });
+  it('links a week to its episode, else to the playlist, and only to YouTube', () => {
+    const list = 'https://www.youtube.com/playlist?list=PL1';
+    const s = validateSchedule({
+      podcast: list,
+      readings: [
+        { date: '2027-01-01', passage: 'Genesis 1', podcast: 'https://youtu.be/abc' },
+        { date: '2027-01-08', passage: 'Genesis 2' },
+        { date: '2027-01-15', passage: 'Genesis 3', podcast: 'javascript:alert(1)' },
+      ],
+    });
+    expect([0, 1, 2].map((i) => podcastFor(s, i))).toEqual(['https://youtu.be/abc', list, list]);
+    expect(podcastFor(validateSchedule({ readings: [{ date: '2027-01-01', passage: 'Genesis 1' }] }), 0)).toBeUndefined();
   });
   it('uses the local calendar day', () => expect(localDate(new Date(2027, 0, 1, 0, 5))).toBe('2027-01-01'));
 });

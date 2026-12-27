@@ -31,6 +31,14 @@ def page_curve(side, s):
     return np.interp(s, t, x), np.interp(s, t, z)
 
 
+def page_wave(side, u, v):
+    """Height added by a cockled old leaf; u from the spine, v from the foot. Mirrors pageCurve.ts."""
+    k = 0.0 if side == "R" else 2.1
+    w = 0.020 * np.sin(6.3 * v + 1.1 + k) * np.sin(3.1 * u + 0.4 * k) + 0.011 * np.sin(13.0 * v - 4.0 * u + k) + 0.007 * np.sin(21.0 * v + 9.0 * u + 2 * k)
+    curl = 0.05 * u ** 7 * ((1 - v) ** 5 if side == "R" else v ** 5)
+    return u ** 1.4 * w + curl
+
+
 # ---------------------------------------------------------------- numpy noise
 def vnoise(x, y, seed=0):
     def h(ix, iy):
@@ -53,7 +61,7 @@ def fbm(x, y, oct=5, seed=0, gain=0.5):
 
 
 # ---------------------------------------------------------------- mesh helpers
-def grid(name, P, U=None, wrap=False, step=1, extra=None):
+def grid(name, P, U=None, extra=None, wear=None):
     """Mesh from an (ny, nx, 3) array of points, with a UV strip in 0..1."""
     ny, nx, _ = P.shape
     if U is None:
@@ -73,6 +81,8 @@ def grid(name, P, U=None, wrap=False, step=1, extra=None):
     if extra is not None:
         e = me.uv_layers.new(name="strata")
         e.data.foreach_set("uv", extra.reshape(-1, 2)[q.reshape(-1)].reshape(-1).astype("f4"))
+    if wear is not None:
+        me.attributes.new("wear", "FLOAT", "POINT").data.foreach_set("value", wear.reshape(-1).astype("f4"))
     me.update()
     me.validate()
     me.polygons.foreach_set("use_smooth", np.ones(len(q), bool))
@@ -136,6 +146,35 @@ class Mat:
     def link(self, out, key):
         self.t.links.new(out, self.b.inputs[key])
 
+    def attr(self, name):
+        n = self.t.nodes.new("ShaderNodeAttribute")
+        n.attribute_name = name
+        return n.outputs["Fac"]
+
+    def warp(self, scale, amount):
+        """Object coordinates pushed about by noise, so no pattern reads as a grid."""
+        n = self.t.nodes.new("ShaderNodeTexNoise")
+        n.inputs["Scale"].default_value = scale
+        n.inputs["Detail"].default_value = 6
+        self.t.links.new(self.co, n.inputs["Vector"])
+        m = self.t.nodes.new("ShaderNodeVectorMath")
+        m.operation = "MULTIPLY_ADD"
+        self.t.links.new(n.outputs[1], m.inputs[0])
+        m.inputs[1].default_value = (amount,) * 3
+        self.t.links.new(self.co, m.inputs[2])
+        return m.outputs[0]
+
+    def mix(self, fac, a, b):
+        n = self.t.nodes.new("ShaderNodeMix")
+        n.data_type = "RGBA"
+        self.t.links.new(fac, n.inputs[0])
+        for i, c in ((6, a), (7, b)):
+            if isinstance(c, tuple):
+                n.inputs[i].default_value = (*c, 1)
+            else:
+                self.t.links.new(c, n.inputs[i])
+        return n.outputs[2]
+
     def noise(self, scale, detail=8, rough=0.6, co=None, dist=0.0, stretch=None):
         n = self.t.nodes.new("ShaderNodeTexNoise")
         n.inputs["Scale"].default_value = scale
@@ -151,11 +190,11 @@ class Mat:
         self.t.links.new(co, n.inputs["Vector"])
         return n.outputs[0]
 
-    def voronoi(self, scale, feature="F1"):
+    def voronoi(self, scale, feature="F1", co=None):
         n = self.t.nodes.new("ShaderNodeTexVoronoi")
         n.feature = feature
         n.inputs["Scale"].default_value = scale
-        self.t.links.new(self.co, n.inputs["Vector"])
+        self.t.links.new(co or self.co, n.inputs["Vector"])
         return n.outputs[0]
 
     def ramp(self, fac, stops):
@@ -203,43 +242,62 @@ def g(v):
 
 
 def stone(name, tint=1.0):
+    """Weathered limestone: nearly even in colour, with the interest in its relief."""
     m = Mat(name)
-    big = m.noise(0.5, 7, 0.65, dist=0.8)
-    mid = m.noise(4.5, 14, 0.78)
-    fine = m.noise(48, 6, 0.8)
     T = lambda r, gr, b: (r * tint, gr * tint, b * tint)
-    base = m.ramp(big, [(0.34, T(0.17, 0.145, 0.12)), (0.5, T(0.33, 0.29, 0.235)), (0.66, T(0.47, 0.425, 0.35))])
-    c = m.mul(base, m.ramp(mid, [(0.36, g(0.30)), (0.47, g(0.78)), (0.62, g(1.18))]))
-    c = m.mul(c, m.ramp(fine, [(0.34, g(0.45)), (0.5, g(0.95)), (0.7, g(1.25))]), 0.85)
-    veins = m.ramp(m.noise(1.1, 10, 0.72, dist=1.6), [(0.485, g(1)), (0.5, g(0.45)), (0.515, g(1))])
-    c = m.mul(c, veins, 0.7)
+    broad = m.noise(0.35, 5, 0.55, dist=0.5)
+    mid = m.noise(2.6, 15, 0.62)
+    grit = m.noise(75, 4, 0.75)
+    speck = m.voronoi(60, co=m.warp(20, 0.03))
+    c = m.ramp(broad, [(0.32, T(0.27, 0.235, 0.19)), (0.5, T(0.36, 0.32, 0.262)), (0.68, T(0.43, 0.395, 0.335))])
+    c = m.mul(c, m.ramp(mid, [(0.30, g(0.62)), (0.45, g(0.92)), (0.7, g(1.12))]))
+    c = m.mul(c, m.ramp(grit, [(0.30, g(0.55)), (0.45, g(0.96)), (0.70, g(1.22))]))
+    c = m.mul(c, m.ramp(speck, [(0.0, g(0.45)), (0.10, g(0.8)), (0.2, g(1))]), 0.7)
+    # soot and old spills
+    c = m.mul(c, m.ramp(m.noise(0.8, 9, 0.7, dist=1.2), [(0.33, (0.42, 0.35, 0.28)), (0.44, g(1))]), 0.75)
     m.link(c, "Base Color")
-    m.link(m.ramp(mid, [(0.36, g(0.95)), (0.64, g(0.55))]), "Roughness")
-    n = m.bump(mid, 0.9, 0.10)
-    n = m.bump(fine, 0.8, 0.016, n)
-    pits = m.ramp(m.voronoi(13), [(0.0, g(0)), (0.2, g(1))])
-    m.bump(pits, 0.45, 0.025, n)
+    m.link(m.ramp(mid, [(0.3, g(0.95)), (0.7, g(0.66))]), "Roughness")
+    n = m.bump(m.noise(7, 12, 0.72), 1.0, 0.055)
+    n = m.bump(grit, 0.9, 0.011, n)
+    pits = m.ramp(m.voronoi(17, co=m.warp(5, 0.12)), [(0.0, g(0)), (0.13, g(0.5)), (0.24, g(1))])
+    n = m.bump(pits, 0.75, 0.035, n)
+    scratches = m.ramp(m.noise(1, 3, 0.5, co=m.warp(0.6, 0.25), stretch=(1.4, 34, 1)), [(0.27, g(0)), (0.32, g(1))])
+    m.bump(scratches, 0.4, 0.012, n)
     return m.m
 
 
 def leather():
+    """Dry, cracked hide, rubbed through to tan wherever hands and table have met it."""
     m = Mat("leather")
-    a, f = m.noise(2.2, 8, 0.65), m.noise(26, 8, 0.7)
-    c = m.mul(m.ramp(a, [(0.3, (0.040, 0.014, 0.007)), (0.55, (0.105, 0.038, 0.016)), (0.75, (0.20, 0.085, 0.038))]),
-              m.ramp(f, [(0.3, g(0.55)), (0.65, g(1.15))]))
+    a, f = m.noise(2.6, 10, 0.7), m.noise(30, 8, 0.75)
+    w = m.warp(3.0, 0.16)
+    ridge = lambda n: m.math("ABSOLUTE", m.math("SUBTRACT", n, 0.5), 0)
+    big = ridge(m.noise(3.2, 7, 0.62, co=w, dist=0.9))
+    small = ridge(m.noise(11, 7, 0.66, co=w, dist=0.7))
+    hide = m.ramp(a, [(0.28, (0.035, 0.015, 0.008)), (0.5, (0.105, 0.043, 0.020)), (0.72, (0.20, 0.092, 0.042))])
+    worn = m.ramp(f, [(0.3, (0.17, 0.095, 0.045)), (0.65, (0.40, 0.265, 0.15))])
+    wear = m.math("ADD", m.attr("wear"), m.math("MULTIPLY", m.math("SUBTRACT", f, 0.5), 1.5))
+    wear = m.math("ADD", wear, m.math("MULTIPLY", m.math("SUBTRACT", a, 0.5), 1.7))
+    c = m.mix(m.ramp(wear, [(0.42, g(0)), (0.72, g(1))]), hide, worn)
+    crack = m.ramp(big, [(0.0, g(0)), (0.014, g(1))])
+    fine = m.ramp(small, [(0.0, g(0)), (0.02, g(1))])
+    c = m.mul(c, m.ramp(big, [(0.0, (0.25, 0.18, 0.13)), (0.008, g(0.7)), (0.02, g(1))]))
+    c = m.mul(c, m.ramp(small, [(0.0, g(0.45)), (0.018, g(1))]), 0.7)
     m.link(c, "Base Color")
-    m.link(m.ramp(a, [(0.3, g(0.38)), (0.7, g(0.68))]), "Roughness")
-    n = m.bump(m.voronoi(42, "DISTANCE_TO_EDGE"), 0.35, 0.010)
-    m.bump(f, 0.35, 0.015, n)
+    m.link(m.ramp(wear, [(0.3, g(0.42)), (0.7, g(0.85))]), "Roughness")
+    n = m.bump(crack, 0.9, 0.030)
+    n = m.bump(fine, 0.6, 0.012, n)
+    m.bump(f, 0.6, 0.014, n)
     return m.m
 
 
 def brass():
     m = Mat("brass").set(Metallic=1.0)
     a, f = m.noise(3.0, 9, 0.7), m.noise(30, 5, 0.6)
-    m.link(m.ramp(a, [(0.33, (0.075, 0.050, 0.026)), (0.52, (0.34, 0.215, 0.085)), (0.75, (0.56, 0.38, 0.16))]), "Base Color")
-    m.link(m.ramp(a, [(0.35, g(0.65)), (0.7, g(0.30))]), "Roughness")
-    m.bump(f, 0.18, 0.01)
+    m.link(m.ramp(a, [(0.36, (0.050, 0.036, 0.022)), (0.50, (0.20, 0.125, 0.052)), (0.66, (0.42, 0.275, 0.11)), (0.8, (0.62, 0.43, 0.19))]), "Base Color")
+    m.link(m.ramp(a, [(0.38, g(0.72)), (0.7, g(0.30))]), "Roughness")
+    n = m.bump(m.noise(6, 4, 0.5), 0.35, 0.03)
+    m.bump(f, 0.30, 0.012, n)
     return m.m
 
 
@@ -257,11 +315,28 @@ def page_edges():
     s = m.noise(1, 3, 0.75, co=uv.outputs[0], stretch=(2.2, 90, 1))
     s2 = m.noise(1, 2, 0.6, co=uv.outputs[0], stretch=(1.0, 24, 1))
     st = m.noise(1.6, 6, 0.6)
-    c = m.mul(m.ramp(s, [(0.32, (0.20, 0.125, 0.06)), (0.48, (0.56, 0.42, 0.25)), (0.66, (0.74, 0.60, 0.40))]),
-              m.ramp(st, [(0.3, (0.62, 0.52, 0.42)), (0.6, g(1.0))]))
+    c = m.mul(m.ramp(s, [(0.32, (0.09, 0.050, 0.022)), (0.43, (0.36, 0.235, 0.115)), (0.55, (0.55, 0.40, 0.225)), (0.70, (0.70, 0.55, 0.35))]),
+              m.ramp(st, [(0.34, (0.34, 0.24, 0.17)), (0.60, g(1.0))]))
     m.link(c, "Base Color")
     n = m.bump(s2, 0.8, 0.05)
     m.bump(s, 0.7, 0.02, n)
+    return m.m
+
+
+def old_leaf():
+    m = Mat("leaf").set(Roughness=0.92)
+    m.link(m.ramp(m.noise(5, 9, 0.7), [(0.3, (0.17, 0.095, 0.042)), (0.5, (0.37, 0.245, 0.125)), (0.7, (0.52, 0.38, 0.215))]), "Base Color")
+    m.bump(m.noise(14, 6, 0.6), 0.5, 0.02)
+    return m.m
+
+
+def page_white():
+    """Baked as plain white so the app can multiply parchment and ink into it; relief only."""
+    m = Mat("page").set(Base_Color=(0.8, 0.8, 0.8, 1), Roughness=0.95)
+    n = m.bump(m.noise(2.2, 6, 0.55, dist=0.6), 0.55, 0.055)
+    crease = m.ramp(m.voronoi(1.1, "DISTANCE_TO_EDGE", m.warp(1.5, 0.5)), [(0.0, g(0)), (0.012, g(1))])
+    n = m.bump(crease, 0.35, 0.010, n)
+    m.bump(m.noise(40, 6, 0.75), 0.45, 0.008, n)
     return m.m
 
 
@@ -271,7 +346,7 @@ def plain(name, col, rough=0.9):
 
 def silk():
     m = Mat("silk").set(Roughness=0.5, Sheen_Weight=0.5)
-    m.link(m.ramp(m.noise(4, 5), [(0.3, (0.13, 0.008, 0.008)), (0.7, (0.30, 0.022, 0.016))]), "Base Color")
+    m.link(m.ramp(m.noise(4, 5), [(0.3, (0.075, 0.010, 0.008)), (0.7, (0.21, 0.030, 0.020))]), "Base Color")
     m.bump(m.noise(1, 2, stretch=(60, 2, 2)), 0.25, 0.01)
     return m.m
 
@@ -292,13 +367,18 @@ def table(q=1.0):
     z = np.where(t < top, 0, -r + r * np.cos(a)) - np.clip(t - top - r * math.pi / 2, 0, None)
     ny_, nz_ = -np.sin(a), np.cos(a)
     edge = np.exp(-((t - top - r * 0.8) / 0.22) ** 2)
-    d = 0.07 * fbm(x * 0.7, t * 0.7, 5, 3) + 0.028 * fbm(x * 4, t * 4, 4, 9)
+    warp_ = fbm(x * 0.8, t * 0.8, 3, 61)
+    ledges = fbm(x * 0.5 + warp_, t * 0.9 + warp_, 5, 63)
+    d = 0.05 * fbm(x * 0.7, t * 0.7, 5, 3) + 0.045 * (np.abs(fbm(x * 2.3, t * 2.3, 6, 9)) - 0.12)
+    # shallow flaked layers, as sedimentary stone breaks
+    for lv in (-0.06, 0.05, 0.13):
+        d -= 0.016 / (1 + np.exp(-(ledges - lv) / 0.004))
     chips = np.clip(fbm(x * 1.7, t * 1.3, 4, 21) - 0.04, 0, 1)
-    d -= edge * chips * 0.75
+    d -= edge * chips * 1.1
     crack = np.abs(fbm(x * 0.42 + 0.5 * fbm(x, t, 3, 5), t * 0.42, 4, 31))
     d -= 0.05 * np.exp(-(crack / 0.0035) ** 2) * (fbm(x * 0.3, t * 0.3, 2, 40) > 0.0)
     # Keep the slab level where the book and dish sit so nothing floats.
-    d -= 0.02
+    d = d - np.quantile(d[(t < top) & (np.abs(x) < 3.5)], 0.97)
     face = np.clip((t - top) / 0.4, 0, 1)
     d += face * 0.16 * fbm(x * 1.6, t * 2.4, 5, 55)
     P = np.stack([x, y + ny_ * d, z + nz_ * d], -1)
@@ -312,18 +392,18 @@ WALL_X, WALL_Z = 14.0, 9.0
 def wall(q=1.0):
     nx, nz = int(1100 * q), int(420 * q)
     x, z = np.meshgrid(np.linspace(-WALL_X, WALL_X, nx), np.linspace(-0.6, WALL_Z, nz))
-    zz = z + 0.10 * fbm(x * 0.5, z * 0.5, 3, 2)
+    zz = z + 0.16 * fbm(x * 0.35, z * 0.5, 3, 2) + 0.05 * np.sin(z * 2.1)
     bh = 1.35
     row = np.floor((zz + 0.35) / bh)
     fz = (zz + 0.35) / bh - row
-    bw = 2.5 + 0.7 * np.modf(np.abs(np.sin(row * 12.99) * 437.5))[0]
+    bw = 1.7 + 1.3 * np.modf(np.abs(np.sin(row * 12.99) * 437.5))[0]
     xs = x / bw + np.modf(np.abs(np.sin(row * 78.2) * 137.5))[0] + 0.03 * fbm(x, z * 1.5, 3, 8)
     col = np.floor(xs)
     fx = xs - col
-    ed = np.minimum(np.minimum(fx, 1 - fx) * bw, np.minimum(fz, 1 - fz) * bh) + 0.07 * fbm(x * 3, z * 3, 4, 12)
-    prof = 1 - np.exp(-np.clip(ed - 0.02, 0, None) / 0.07)
+    ed = np.minimum(np.minimum(fx, 1 - fx) * bw, np.minimum(fz, 1 - fz) * bh) + 0.16 * fbm(x * 2.2, z * 2.2, 6, 12)
+    prof = 1 - np.exp(-np.clip(ed - 0.02, 0, None) / 0.035)
     rnd = np.modf(np.abs(np.sin(row * 91.7 + col * 37.3) * 951.3))[0]
-    d = prof * (0.17 + 0.12 * rnd) + prof * 0.18 * fbm(x * 1.3 + rnd * 9, z * 1.3, 6, 66) + 0.04 * fbm(x * 7, z * 7, 3, 71)
+    d = prof * (0.17 + 0.12 * rnd) + prof * 0.30 * fbm(x * 1.3 + rnd * 9, z * 1.3, 7, 66) + 0.04 * fbm(x * 7, z * 7, 3, 71)
     return grid("wall", np.stack([x, TABLE_BACK + 0.25 - d, z], -1))
 
 
@@ -352,7 +432,7 @@ def candle():
     R0, top = CANDLE_R, CANDLE_TOP
     prof = [(R0 + 0.05, CANDLE_BASE - 0.02), (R0 + 0.02, CANDLE_BASE + 0.05), (R0, CANDLE_BASE + 0.2), (R0 * 0.985, top - 0.06), (R0 * 0.95, top - 0.015),
             (R0 * 0.88, top), (R0 * 0.80, top - 0.02), (R0 * 0.70, top - 0.10), (R0 * 0.4, top - 0.125), (0.0, top - 0.125)]
-    drips = [(rng.uniform(0, 2 * math.pi), rng.uniform(0.25, 1.65), rng.uniform(0.07, 0.15), rng.uniform(0.022, 0.05)) for _ in range(17)]
+    drips = [(rng.uniform(0, 2 * math.pi), rng.uniform(0.25, 1.65), rng.uniform(0.07, 0.15), rng.uniform(0.025, 0.07)) for _ in range(30)]
     drips += [(-1.3, 1.25, 0.13, 0.055), (-0.8, 0.7, 0.10, 0.045), (-1.9, 1.7, 0.16, 0.06), (-2.5, 0.9, 0.12, 0.05)]
 
     def disp(T, R, Z):
@@ -367,7 +447,7 @@ def candle():
         lump = 0.05 * fbm(ang[0] * 1.6 + 5, ang[1] * 1.6 + Z * 1.2, 4, 90)
         side = np.clip(R / R0, 0, 1) ** 6
         base = np.exp(-np.clip(Z - CANDLE_BASE, 0, None) / 0.07) * (0.10 + 0.10 * (fbm(ang[0] * 2 + 3, ang[1] * 2, 3, 77) + 0.5))
-        rim = 0.09 * fbm(ang[0] * 1.3 + 9, ang[1] * 1.3, 3, 99) * side * np.clip((Z - top + 0.35) / 0.35, 0, 1)
+        rim = -0.10 * np.exp(-((((T + 1.1 + math.pi) % (2 * math.pi)) - math.pi) / 0.6) ** 2) * side * np.clip((Z - top + 0.25) / 0.25, 0, 1) + 0.13 * fbm(ang[0] * 1.3 + 9, ang[1] * 1.3, 3, 99) * side * np.clip((Z - top + 0.35) / 0.35, 0, 1)
         return R + side * (out + lump + base), Z + rim
     ob = lathe("candle", prof, 256, disp, (*CANDLE, 0))
     return ob
@@ -380,70 +460,144 @@ def dish():
     def disp(T, R, Z):
         k = 0.012 * np.sin(T * 3 + 1) * (R / 0.76) ** 3 + 0.006 * np.sin(T * 7) * (R / 0.76) ** 3
         return R * (1 + 0.01 * np.sin(T * 5)), Z + k
-    return lathe("dish", prof, 160, disp, (*CANDLE, 0.0))
+    body = lathe("dish", prof, 160, disp, (*CANDLE, 0.0))
+    uv = body.data.uv_layers["bake"].data
+    a = np.empty(len(uv) * 2, "f4")
+    uv.foreach_get("uv", a)
+    a[1::2] = 0.42 + a[1::2] * 0.58
+    uv.foreach_set("uv", a)
+    # Ring: a hand-forged loop standing on the rim, thicker where it was riveted on.
+    ang = math.radians(-112)
+    out, side = np.array([math.cos(ang), math.sin(ang), 0]), np.array([-math.sin(ang), math.cos(ang), 0])
+    up = np.array([0, 0, 1.0])
+    R, nT, nP = 0.25, 120, 20
+    T, Q = np.meshgrid(np.linspace(0, 2 * math.pi, nT), np.linspace(0, 2 * math.pi, nP))
+    rad = 0.036 * (1 + 0.45 * np.exp(-((T - math.pi) / 0.55) ** 2) + 0.06 * np.sin(T * 9))
+    ctr = np.array([*CANDLE, 0.0]) + out * (0.735 + R) + up * (0.185 + 0.045)
+    ring = (np.cos(T) * (R + rad * np.cos(Q)))[..., None] * out + (0.90 * np.sin(T) * (R + rad * np.cos(Q)))[..., None] * up
+    P = ctr + ring + (rad * 1.35 * np.sin(Q))[..., None] * side
+    loop = grid("loop", P[::-1], np.stack([T / (2 * math.pi), 0.02 + Q / (2 * math.pi) * 0.17], -1)[::-1])
+    # Thumb rest: a curled leaf of metal over the ring.
+    A, B = np.meshgrid(np.linspace(0, 1, 40), np.linspace(-1, 1, 24))
+    wide = 0.125 * np.sqrt(np.clip(1 - (2 * A - 0.95) ** 2 * 0.86, 0, 1))
+    th = 0.017 * np.sqrt(np.clip(1 - B ** 2, 0, 1))
+    base = np.array([*CANDLE, 0.0]) + up * (0.185 + 0.045 + 0.90 * R + 0.040)
+    plates = []
+    for k, sg in enumerate((1, -1)):
+        P = base + (out[None, None] * (0.70 + 0.36 * A)[..., None]) + side * (B * wide)[..., None]
+        P = P + up * (0.085 * (A - 0.35) ** 2 + 0.02 * B ** 2 + sg * th - 0.09 * np.exp(-A / 0.09))[..., None]
+        U = np.stack([0.02 + 0.48 * k + A * 0.44, 0.22 + (B + 1) * 0.085], -1)
+        plates.append(grid("thumb", P if sg > 0 else P[::-1], U if sg > 0 else U[::-1]))
+    return join("dish", [body, loop, *plates])
 
 
-def book():
+def book(lod=1.0):
     obs = {}
-    LE, MAT_E = [], page_edges()
+    LE, MAT_E, LEAVES = [], page_edges(), []
+    white, leafm = page_white(), old_leaf()
     zb = 0.055
+    nv = 90
     for side, sg in (("L", -1), ("R", 1)):
         s = np.linspace(0, PAGE_W, 140)
         x, z = page_curve(side, s)
         # page surface: u = s / W measured from the gutter, v up the page
-        S, V = np.meshgrid(np.arange(140), np.linspace(-PAGE_H / 2, PAGE_H / 2, 60))
-        P = np.stack([sg * x[S], V, z[S]], -1)
-        U = np.stack([S / 139, V / PAGE_H + 0.5], -1)
-        if sg < 0:
-            P, U = P[:, ::-1], U[:, ::-1]
-        obs["page" + side] = grid("page" + side, P, U)
-        obs["page" + side].data.materials.append(plain("page", (0.8, 0.8, 0.8)))
-        # block: ends (front/back) and fore-edge, each a strip in its own band of the atlas
+        S, V = np.meshgrid(np.arange(140), np.linspace(0, 1, nv))
+        wave = page_wave(side, S / 139, V)
+        P = np.stack([sg * x[S], (V - 0.5) * PAGE_H, z[S] + wave], -1)
+        U = np.stack([S / 139, V], -1)
+        flip = (lambda a: a[:, ::-1]) if sg < 0 else (lambda a: a)
+        obs["page" + side] = grid("page" + side, flip(P), flip(U))
+        obs["page" + side].data.materials.append(white)
+
+        # The next few leaves down, ragged and proud of the top one in places.
+        for k in range(3):
+            sd = 200 + 10 * k + (5 if sg > 0 else 0)
+            u, v = S / 139, V
+            over = 0.012 + 0.010 * k
+            rag = lambda t, q: 0.040 * fbm(t * 5, t * 0 + q, 6, sd) + 0.018 * fbm(t * 40, t * 0 + q, 3, sd + 3)
+            X = x[S] + u ** 5 * (over + rag(v, 1.5)) * sg ** 2
+            Y = (v - 0.5) * PAGE_H + (2 * v - 1) ** 9 * (over * 0.7 + np.where(v > 0.5, rag(u, 5.5), rag(u, 9.5)))
+            Z = z[S] + wave - 0.007 * (k + 1) - u ** 6 * 0.010 * (k + 1) * (0.6 + fbm(v * 4, v * 0 + k, 3, sd + 7))
+            q = 2 * v - 1
+            U = np.stack([(k + 0.02 + 0.96 * (0.4 * u + 0.6 * u ** 8)) / 3, ((sg > 0) + 0.02 + 0.96 * (0.5 + 0.5 * (0.5 * q + 0.5 * q ** 9))) / 2], -1)
+            LEAVES.append(grid("leaf", flip(np.stack([sg * X, Y, Z], -1)), flip(U)))
+
+        # block: ends (front/back) and fore-edge, each a strip in its own band of the atlas.
+        # Signatures have crept in and out of line over the years.
         band = 0 if sg < 0 else 0.5
-        nh = 40
+        nh = 72
         h = np.linspace(0, 1, nh)
         flare = 0.07
-        for k, yy in enumerate((-PAGE_H / 2, PAGE_H / 2)):
+        creep = lambda a, b, q: 0.055 * (vnoise(a * 1.4 + q, b * 13, 40 + q) - 0.62) + 0.020 * (vnoise(a * 7 + q, b * 34, 50 + q) - 0.5)
+        for k, vv in enumerate((0.0, 1.0)):
             Sg, Hg = np.meshgrid(np.arange(140), h)
+            top = z[Sg] + page_wave(side, Sg / 139, vv) - 0.026 - 0.02 * (Sg / 139) ** 6
             X = x[Sg] * (1 + (1 - Hg) * flare / x[-1])
-            Z = zb + (z[Sg] - zb - 0.003) * Hg
-            jit = 0.012 * fbm(Sg / 140 * 3, Hg * 30 * z[Sg], 3, 11 + k)
-            Y = np.sign(yy) * (abs(yy) - 0.004 + np.minimum(jit, 0.004))
+            Z = zb + (top - zb) * Hg
+            Y = np.sign(vv - 0.5) * (PAGE_H / 2 - 0.004 + creep(Sg / 139, Hg * (z[Sg] - zb) / 0.5, k + sg) * np.clip(Sg / 14, 0, 1))
             U = np.stack([Sg / 139 * 0.98 + 0.01, band + (k + 0.04 + Hg * 0.92) / 6], -1)
-            E = np.stack([Sg / 139 * PAGE_W, Hg * (z[Sg] - zb) * 1.0 / 0.45], -1)
+            E = np.stack([Sg / 139 * PAGE_W, Hg * (z[Sg] - zb) / 0.45], -1)
             P = np.stack([sg * X, Y, Z], -1)
             if (sg > 0) == (k == 1):
                 P, U, E = P[:, ::-1], U[:, ::-1], E[:, ::-1]
             LE.append(grid("e", P, U, extra=E))
         Vg, Hg = np.meshgrid(np.linspace(0, 1, 140), h)
-        jit = 0.02 * fbm(Vg * 2, Hg * 26, 3, 15)
-        X = x[-1] + (1 - Hg) * flare + jit - 0.012 * Hg
-        P = np.stack([sg * X, (Vg - 0.5) * (PAGE_H - 0.008), zb + (z[-1] - zb - 0.003) * Hg], -1)
+        top = z[-1] + page_wave(side, 1.0, Vg) - 0.046
+        X = x[-1] + (1 - Hg) * flare + creep(Vg * 1.4, Hg * (z[-1] - zb) / 0.5, 7 + sg)
+        P = np.stack([sg * X, (Vg - 0.5) * (PAGE_H - 0.008), zb + (top - zb) * Hg], -1)
         U = np.stack([Vg * 0.98 + 0.01, band + (2 + 0.04 + Hg * 0.92) / 6], -1)
         E = np.stack([Vg * PAGE_H, Hg * (z[-1] - zb) / 0.45], -1)
-        if sg < 0:
-            P, U, E = P[:, ::-1], U[:, ::-1], E[:, ::-1]
-        LE.append(grid("e", P, U, extra=E))
+        LE.append(grid("e", flip(P), flip(U), extra=flip(E)))
     for o in LE:
         o.data.materials.append(MAT_E)
     obs["block"] = join("block", LE)
+    for o in LEAVES:
+        o.data.materials.append(leafm)
+    obs["leaves"] = join("leaves", LEAVES)
 
     lea, bra = leather(), brass()
-    parts = []
     cw, ch = 2.24, 3.10
+
+    # Boards: one sheet of hide folded over a warped plank, with bruised corners.
+    boards = []
     for sg in (-1, 1):
-        o = box("board", (cw - 0.12, ch, 0.05), (sg * (cw + 0.12) / 2, 0, 0.027), 0.018, 4)
+        sk, th = 0.07, 0.055
+        nx, ny = int(330 * lod) + 20, int(460 * lod) + 28
+        _, r_ = np.meshgrid(np.arange(nx), np.linspace(-ch / 2 - sk, ch / 2 + sk, ny))
+        a_ = np.linspace(0, cw + sk, nx)[None, :].repeat(ny, 0)
+        X = np.minimum(a_, cw)
+        Y = np.clip(r_, -ch / 2, ch / 2)
+        # round the corners off, as a century of shelves would
+        cr = 0.13
+        qx, qy = np.clip(X - (cw - cr), 0, None), np.clip(np.abs(Y) - (ch / 2 - cr), 0, None)
+        L = np.maximum(np.hypot(qx, qy), 1e-6)
+        k = np.minimum(1, cr / L)
+        X = np.where((qx > 0) & (qy > 0), cw - cr + qx * k, X)
+        Y = np.where((qx > 0) & (qy > 0), np.sign(Y) * (ch / 2 - cr + qy * k), Y)
+        rim = np.minimum(cw - a_, ch / 2 - np.abs(r_))
+        drop = np.clip(-rim, 0, sk) / sk
+        X = X + np.clip(1 - np.abs(rim) / 0.1, 0, 1) * 0.045 * fbm(r_ * 2.2, r_ * 0 + sg, 5, 81)
+        Y = Y + np.clip(1 - np.abs(rim) / 0.1, 0, 1) * 0.045 * fbm(a_ * 2.2, a_ * 0 + sg + np.sign(r_), 5, 83)
+        Z = th * (1 - drop ** 1.6) - 0.018 * np.exp(-np.clip(rim, 0, None) / 0.03) + 0.018 * fbm(a_ * 1.5, r_ * 1.5, 5, 85 + sg) + 0.006 * fbm(a_ * 9, r_ * 9, 3, 88)
+        wear = np.exp(-np.abs(rim) / 0.055) * 0.62 + 0.5 * np.exp(-np.hypot(cw - a_, ch / 2 - np.abs(r_)) / 0.16) + 0.10
+        P = np.stack([sg * X, Y, np.maximum(Z, 0.001)], -1)
+        U = np.stack([((sg > 0) + 0.01 + a_ / (cw + sk) * 0.98) / 2, 0.01 + (r_ + ch / 2 + sk) / (ch + 2 * sk) * 0.98], -1)
+        flip = (lambda a: a[:, ::-1]) if sg < 0 else (lambda a: a)
+        boards.append(grid("board", flip(P), flip(U), wear=flip(wear)))
+    for o in boards:
         o.data.materials.append(lea)
-        parts.append(o)
-    o = box("spine", (0.40, ch - 0.02, 0.035), (0, 0, 0.022), 0.015, 3)
-    o.data.materials.append(lea)
-    parts.append(o)
+    obs["boards"] = join("boards", boards)
+
+    parts = []
     for sx in (-1, 1):
         for sy in (-1, 1):
-            o = box("corner", (0.34, 0.34, 0.064), (sx * (cw - 0.158), sy * (ch / 2 - 0.158), 0.031), 0.012, 3)
+            if (sx, sy) == (1, -1):
+                continue  # lost long ago
+            o = box("corner", (0.34, 0.34, 0.074), (sx * (cw - 0.150), sy * (ch / 2 - 0.150), 0.036), 0.02, 4)
+            o.rotation_euler = (0, 0, sx * sy * 0.03)
             o.data.materials.append(bra)
             parts.append(o)
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=0.028, location=(sx * (cw - 0.055), sy * (ch / 2 - 0.055), 0.062))
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=0.028, location=(sx * (cw - 0.055), sy * (ch / 2 - 0.055), 0.070))
             o = bpy.context.active_object
             bpy.ops.object.shade_smooth()
             o.data.materials.append(bra)
@@ -456,7 +610,7 @@ def book():
         cz = 0.055 * (1 - t) ** 3 + 0.020 + 0.012 * np.sin(t * 7)
         w = np.linspace(-0.12, 0.12, 9)
         T, Wg = np.meshgrid(np.arange(40), w)
-        o = grid("strap", np.stack([cx[T], cy[T] + Wg, cz[T] + 0.006 * (1 - (Wg / 0.12) ** 4)], -1))
+        o = grid("strap", np.stack([cx[T], cy[T] + Wg, cz[T] + 0.006 * (1 - (Wg / 0.12) ** 4)], -1), wear=0.15 + 0.6 * (np.abs(Wg) / 0.12) ** 4)
         md = o.modifiers.new("s", "SOLIDIFY")
         md.thickness, md.offset = 0.022, 0
         bpy.context.view_layer.objects.active = o
@@ -487,7 +641,7 @@ def book():
     T, Wg = np.meshgrid(np.arange(90), w)
     notch = (T > 86) * 0.0
     P = np.stack([k[0][T] + nrm[0][T] * Wg, k[1][T] + nrm[1][T] * Wg, k[2][T] + 0.007 * np.sin(Wg * 30 + T * 0.1) + notch], -1)
-    obs["ribbon"] = grid("ribbon", P[:, ::-1])
+    obs["ribbon"] = grid("ribbon", P)
     obs["ribbon"].data.materials.append(silk())
     return obs
 
@@ -507,7 +661,7 @@ def lights():
         bpy.context.collection.objects.link(o)
         out[k] = [o]
     amb = []
-    for name, loc, size, e, col in (("moon", (6.5, 1.0, 7.5), 3.5, 42, (0.42, 0.60, 1.0)), ("fill", (-1.0, -7.0, 8.0), 6.0, 34, (1.0, 0.76, 0.55))):
+    for name, loc, size, e, col in (("moon", (6.5, 1.0, 7.5), 3.5, 42, (0.42, 0.60, 1.0)), ("fill", (-1.0, -7.0, 8.0), 6.0, 85, (1.0, 0.70, 0.46))):
         l = bpy.data.lights.new(name, "AREA")
         l.energy, l.size, l.color = e, size, col
         o = bpy.data.objects.new(name, l)
@@ -538,7 +692,7 @@ def build(q=1.0):
     obs["candle"].data.materials.append(wax())
     obs["dish"] = dish()
     obs["dish"].data.materials.append(brass())
-    obs.update(book())
+    obs.update(book(q))
     from mathutils import Vector
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     cam.location = CAM_POS
@@ -557,12 +711,13 @@ def use(ls, which):
 
 
 # ---------------------------------------------------------------- bake
-SIZES = {"table": (4096, 1700), "wall": (2048, 720), "candle": (1024, 1024), "dish": (1024, 512), "cover": (2048, 2048), "block": (2048, 1536),
-         "ribbon": (1024, 128), "pageL": (512, 720), "pageR": (512, 720)}
-SPP = {"table": 24, "wall": 32, "candle": 96, "dish": 96, "cover": 32, "block": 32, "ribbon": 64, "pageL": 128, "pageR": 128}  # denoised afterwards
+SIZES = {"table": (3584, 1500), "wall": (2048, 720), "candle": (1024, 1024), "dish": (1024, 512), "cover": (1024, 1024), "block": (2048, 1536),
+         "ribbon": (1024, 128), "pageL": (1024, 1434), "pageR": (1024, 1434), "boards": (2048, 1400), "leaves": (2048, 1400)}
+# Low counts: pack.py denoises, guided by the albedo and normal bakes.
+SPP = {"table": 12, "wall": 14, "candle": 40, "dish": 48, "cover": 32, "block": 14, "ribbon": 32, "pageL": 24, "pageR": 24, "boards": 14, "leaves": 10}
 
 
-def bake(outdir, scale, names, passes=("amb", "A", "B")):
+def bake(outdir, scale, names, passes=("amb", "A", "B", "albedo", "normal")):
     os.makedirs(outdir, exist_ok=True)
     obs, ls = build()
     sc = bpy.context.scene
@@ -571,9 +726,14 @@ def bake(outdir, scale, names, passes=("amb", "A", "B")):
     b.margin = 8
     for n in names or SIZES:
         o = obs[n]
-        w, h = (max(64, int(v * scale)) for v in SIZES[n])
+        # The top page would black out the leaves its torn edges reveal.
+        for k in ("pageL", "pageR"):
+            obs[k].hide_render = n == "leaves"
         for p in passes:
-            use(ls, [p])
+            lit = p in ("amb", "A", "B")
+            use(ls, [p] if lit else [])
+            # Ambient and the second flame position are soft, so half size is plenty.
+            w, h = (max(64, int(v * scale * (0.5 if p in ("amb", "B") else 1))) for v in SIZES[n])
             im = bpy.data.images.new(f"{n}_{p}", w, h, float_buffer=True, alpha=False)
             for ms in o.material_slots:
                 t = ms.material.node_tree
@@ -587,8 +747,13 @@ def bake(outdir, scale, names, passes=("amb", "A", "B")):
             o.select_set(True)
             bpy.context.view_layer.objects.active = o
             o.data.uv_layers.active = o.data.uv_layers["bake"]
-            sc.cycles.samples = max(8, int(SPP[n] * (scale if scale < 1 else 1)))
-            bpy.ops.object.bake(type="COMBINED", uv_layer="bake")
+            sc.cycles.samples = SPP[n] if lit else 4
+            if lit:
+                bpy.ops.object.bake(type="COMBINED", uv_layer="bake")
+            elif p == "albedo":
+                bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, uv_layer="bake")
+            else:
+                bpy.ops.object.bake(type="NORMAL", normal_space="OBJECT", uv_layer="bake")
             px = np.empty(w * h * 4, "f4")
             im.pixels.foreach_get(px)
             np.save(os.path.join(outdir, f"{n}_{p}.npy"), px.reshape(h, w, 4)[::-1, :, :3].astype("f2"))
@@ -618,10 +783,11 @@ if __name__ == "__main__":
         for n, o in obs.items():
             if n.startswith("page"):
                 continue
-            if n in ("block", "candle"):
+            keep = {"block": 0.10, "candle": 0.35, "leaves": 0.12, "dish": 0.4, "boards": 0.5, "cover": 0.6}.get(n)
+            if keep:
                 bpy.context.view_layer.objects.active = o
                 m = o.modifiers.new("d", "DECIMATE")
-                m.ratio = 0.35 if n == "candle" else 0.3
+                m.ratio = keep
                 bpy.ops.object.modifier_apply(modifier="d")
             for u in [u for u in o.data.uv_layers if u.name != "bake"]:
                 o.data.uv_layers.remove(u)

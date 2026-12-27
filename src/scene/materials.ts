@@ -17,11 +17,14 @@ export const light = {
 export const CANDLE = new THREE.Vector3(-2.85, 1.95, 2.02);
 
 const OUTPUT = /* glsl */ `
+  // Candle-lit grade: AgX alone washes the warmth out of the highlights.
+  float luma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  gl_FragColor.rgb = max(mix(vec3(luma), gl_FragColor.rgb, 1.22), 0.0) * vec3(1.07, 0.98, 0.84);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   // Dither: candle falloff is smooth enough to band in 8 bits.
-  float n = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453);
-  gl_FragColor.rgb += (n - 0.5) * (2.5 / 255.0);
+  float grain = fract(sin(dot(gl_FragCoord.xy + uSeed, vec2(12.9898, 78.233))) * 43758.5453);
+  gl_FragColor.rgb += (grain - 0.5) * (2.5 / 255.0);
 `;
 
 const COMMON = /* glsl */ `
@@ -62,21 +65,31 @@ export function bakedMaterial(name: string, set: BakeSet): THREE.ShaderMaterial 
 
 /** Ink is multiplied into parchment; the page was baked as plain 80% white. */
 const PAPER = /* glsl */ `
-  uniform sampler2D tPaper;
-  vec3 ink(sampler2D t, vec2 uv) { return texture2D(t, uv).rgb; }
-  vec3 paper(vec2 uv) { return texture2D(tPaper, uv).rgb / 0.8; }
+  vec4 leaf(sampler2D t, vec2 uv) {
+    vec4 p = texture2D(t, uv);
+    if (p.a < 0.5) discard; // ragged edge
+    return vec4(p.rgb / 0.8, 1.0);
+  }
+  // Old ink: thin where the paper is rough, browned at its edges, never quite black.
+  vec3 ink(sampler2D t, vec2 uv, vec3 paper) {
+    vec3 c = texture2D(t, uv).rgb;
+    float tooth = clamp((dot(paper, vec3(0.33)) - 0.50) * 0.7, 0.0, 0.17);
+    return mix(c, vec3(1.0, 0.86, 0.68), tooth * (1.0 - c.g));
+  }
+  // Four centuries pressed shut: the facing page has left a ghost of itself.
+  vec3 offset(sampler2D t, vec2 uv) { return mix(vec3(1.0), vec3(0.72, 0.60, 0.46), (1.0 - texture2D(t, uv, 2.5).g) * 0.30); }
 `;
 
 export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE.Texture, text: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...light, ...bakeUniforms(name, set), tPaper: { value: paper }, tText: { value: text } },
+    uniforms: { ...light, ...bakeUniforms(name, set), tPaper: { value: paper }, tText: { value: text }, tFacing: { value: text } },
     defines: name === 'pageL' ? { LEFT: 1 } : {},
     vertexShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vPos;
       void main() { vUv = uv; vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vPos;
-      uniform sampler2D tText;
+      uniform sampler2D tText, tFacing, tPaper;
       uniform vec2 uSheet[9];
       uniform float uSheetOn;
       ${COMMON} ${PAPER}
@@ -112,14 +125,15 @@ export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE
           fromLeft.x = 1.0 - vUv.x;
         #endif
         vec3 l = bakedAmbient(vUv) * sheetOcclusion() + bakedCandle(vUv) * sheetShadow();
-        gl_FragColor = vec4(l * paper(vUv) * ink(tText, fromLeft), 1.0);
+        vec3 p = leaf(tPaper, vUv).rgb;
+        gl_FragColor = vec4(l * p * ink(tText, fromLeft, p) * offset(tFacing, fromLeft), 1.0);
         ${OUTPUT}
       }`,
   });
 }
 
 /** The turning sheet: lit analytically in flight, melting into the bake as it comes to rest. */
-export function sheetMaterial(right: BakeSet, left: BakeSet, paper: THREE.Texture, blank: THREE.Texture): THREE.ShaderMaterial {
+export function sheetMaterial(right: BakeSet, left: BakeSet, paperR: THREE.Texture, paperL: THREE.Texture, blank: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
@@ -129,7 +143,8 @@ export function sheetMaterial(right: BakeSet, left: BakeSet, paper: THREE.Textur
       tAL: { value: left.A },
       tBL: { value: left.B },
       uScaleL: { value: scaleOf('pageL') },
-      tPaper: { value: paper },
+      tPaper: { value: paperR },
+      tPaperL: { value: paperL },
       tFront: { value: blank },
       tBack: { value: blank },
       uT: { value: 0 },
@@ -139,7 +154,7 @@ export function sheetMaterial(right: BakeSet, left: BakeSet, paper: THREE.Textur
       void main() { vUv = uv; vPos = position; vN = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vPos; varying vec3 vN;
-      uniform sampler2D tFront, tBack, tAmbL, tAL, tBL;
+      uniform sampler2D tPaper, tPaperL, tFront, tBack, tAmbL, tAL, tBL;
       uniform vec3 uScaleL;
       uniform float uT;
       ${COMMON} ${PAPER}
@@ -167,8 +182,9 @@ export function sheetMaterial(right: BakeSet, left: BakeSet, paper: THREE.Textur
           rest = a + mix(dec(tAL, vUv) * uScaleL.y, dec(tBL, vUv) * uScaleL.z, uSway) * uCandle;
           settle = smoothstep(0.7, 1.0, uT);
         }
-        vec3 text = front ? ink(tFront, tuv) : ink(tBack, tuv);
-        gl_FragColor = vec4(mix(fly, rest, settle) * paper(vUv) * text, 1.0);
+        vec3 p = front ? leaf(tPaper, vUv).rgb : leaf(tPaperL, vUv).rgb;
+        vec3 text = front ? ink(tFront, tuv, p) : ink(tBack, tuv, p);
+        gl_FragColor = vec4(mix(fly, rest, settle) * p * text, 1.0);
         ${OUTPUT}
       }`,
   });
@@ -198,7 +214,7 @@ export function flameMaterial(): THREE.ShaderMaterial {
         float y = (vUv.y - 0.06) / tall;
         float x = (vUv.x - 0.5) * 2.0;
         x -= uLean * y * y * 0.9 + (noise(vec2(vUv.y * 3.0 - uTime * 2.6, uTime * 0.7)) - 0.5) * 0.24 * y * y;
-        float w = 0.47 * pow(max(y, 0.0), 0.42) * pow(max(1.0 - y, 0.0), 0.72) * 1.55;
+        float w = 0.56 * pow(max(y, 0.0), 0.42) * pow(max(1.0 - y, 0.0), 0.72) * 1.55;
         float body = smoothstep(1.0, 0.45, abs(x) / max(w, 0.001)) * step(0.0, y) * step(y, 1.0);
         float core = smoothstep(1.0, 0.0, length(vec2(x / 0.30, (y - 0.42) / 0.36)));
         vec3 col = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.80, 0.42), smoothstep(0.05, 0.5, body * (1.0 - y * 0.45)));

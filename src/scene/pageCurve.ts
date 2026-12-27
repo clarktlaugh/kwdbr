@@ -13,6 +13,17 @@ export function restAngle(side: Side, s: number): number {
   return c.a * Math.exp(-s / c.l) - DROOP * (s / PAGE_W) ** 2;
 }
 
+/** Height of an old leaf's cockling; u from the spine, v from the foot. Mirrors page_wave in art/scene.py. */
+export function wave(side: Side, u: number, v: number): number {
+  const k = side === 'R' ? 0 : 2.1;
+  const w =
+    0.02 * Math.sin(6.3 * v + 1.1 + k) * Math.sin(3.1 * u + 0.4 * k) +
+    0.011 * Math.sin(13 * v - 4 * u + k) +
+    0.007 * Math.sin(21 * v + 9 * u + 2 * k);
+  const curl = 0.05 * u ** 7 * (side === 'R' ? (1 - v) ** 5 : v ** 5);
+  return u ** 1.4 * w + curl;
+}
+
 const smooth = (t: number) => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);

@@ -56,7 +56,7 @@ export class Desk {
   }
 
   private async texture(name: string, colorSpace: THREE.ColorSpace = THREE.NoColorSpace, flipY = false): Promise<THREE.Texture> {
-    const t = await this.loader.loadAsync(`/scene/${name}.webp`);
+    const t = await this.loader.loadAsync(`${import.meta.env.BASE_URL}scene/${name}.webp`);
     t.flipY = flipY;
     t.colorSpace = colorSpace;
     return this.finish(t);
@@ -68,11 +68,12 @@ export class Desk {
   }
 
   async load(): Promise<void> {
-    const names = ['table', 'wall', 'candle', 'dish', 'cover', 'block', 'ribbon'];
+    const names = ['table', 'wall', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves', 'ribbon'];
     // glTF flips V, so scenery textures stay unflipped; the pages are built here with V up.
-    const [gltf, paper, L, R, ...sets] = await Promise.all([
-      new GLTFLoader().loadAsync('/scene/desk.glb'),
-      this.texture('paper', THREE.SRGBColorSpace, true),
+    const [gltf, paperL, paperR, L, R, ...sets] = await Promise.all([
+      new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}scene/desk.glb`),
+      this.texture('paperL', THREE.SRGBColorSpace, true),
+      this.texture('paperR', THREE.SRGBColorSpace, true),
       this.bake('pageL', true),
       this.bake('pageR', true),
       ...names.map((n) => this.bake(n)),
@@ -84,10 +85,10 @@ export class Desk {
     });
     this.scene.add(gltf.scene);
 
-    this.pageL = pageMaterial('pageL', L, paper, this.blank);
-    this.pageR = pageMaterial('pageR', R, paper, this.blank);
+    this.pageL = pageMaterial('pageL', L, paperL, this.blank);
+    this.pageR = pageMaterial('pageR', R, paperR, this.blank);
     this.world.add(restingPage('L', (s) => restAngle('L', s), this.pageL), restingPage('R', (s) => restAngle('R', s), this.pageR));
-    this.sheet = new Sheet(sheetMaterial(R, L, paper, this.blank));
+    this.sheet = new Sheet(sheetMaterial(R, L, paperR, paperL, this.blank));
     this.world.add(this.sheet.mesh);
 
     const wick = new THREE.Mesh(
@@ -166,8 +167,8 @@ export class Desk {
 
   // ------------------------------------------------------------- pages
   setPages(left: THREE.Texture | null, right: THREE.Texture | null): void {
-    this.pageL.uniforms.tText.value = left ?? this.blank;
-    this.pageR.uniforms.tText.value = right ?? this.blank;
+    this.pageL.uniforms.tText.value = this.pageR.uniforms.tFacing.value = left ?? this.blank;
+    this.pageR.uniforms.tText.value = this.pageL.uniforms.tFacing.value = right ?? this.blank;
   }
 
   /** Lays the loose leaf over the book, ready to be moved with poseSheet or releaseSheet. */

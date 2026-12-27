@@ -29,7 +29,7 @@ export async function loadSchedule(): Promise<Schedule> {
       }
     }
   }
-  return validateSchedule(await getJson('/content/schedule.json'));
+  return validateSchedule(await getJson(`${import.meta.env.BASE_URL}content/schedule.json`));
 }
 
 const books = new Map<string, Promise<KjvBook>>();
@@ -38,9 +38,9 @@ function loadKjvBook(book: string): Promise<KjvBook> {
   const slug = bookSlug(book);
   let p = books.get(slug);
   if (!p) {
-    const path = `/content/kjv/${slug}.json`;
-    p = getJson<KjvBook>(path).catch((e) => {
-      if (isNative) return getJson<KjvBook>(SITE + path);
+    const path = `content/kjv/${slug}.json`;
+    p = getJson<KjvBook>(import.meta.env.BASE_URL + path).catch((e) => {
+      if (isNative) return getJson<KjvBook>(`${SITE}/${path}`);
       throw e;
     });
     p.catch(() => books.delete(slug));

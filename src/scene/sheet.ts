@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { light } from './materials';
-import { PAGE_H, PAGE_W, traceRow, turnAngle } from './pageCurve';
+import { PAGE_H, PAGE_W, traceRow, turnAngle, wave } from './pageCurve';
 
 const NX = 48;
-const NY = 14;
+const NY = 24;
 
 /** One leaf of the book, bent afresh every frame while it turns. */
 export class Sheet {
@@ -24,7 +24,13 @@ export class Sheet {
     for (let j = 0; j <= NY; j++) {
       const v = 1 - j / NY;
       traceRow((s) => turnAngle(t, s, v), NX, this.row, lift);
-      for (let i = 0; i <= NX; i++) pos.setXYZ(j * (NX + 1) + i, this.row[i * 2], (v - 0.5) * PAGE_H, this.row[i * 2 + 1]);
+      for (let i = 0; i <= NX; i++) {
+        const u = i / NX;
+        // Cockling belongs to the paper, so it rides along the bend and settles into each resting shape.
+        const n = wave('R', u, v) * (1 - t) - wave('L', u, v) * t;
+        const a = turnAngle(t, u * PAGE_W, v);
+        pos.setXYZ(j * (NX + 1) + i, this.row[i * 2] - n * Math.sin(a), (v - 0.5) * PAGE_H, this.row[i * 2 + 1] + n * Math.cos(a));
+      }
     }
     pos.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
@@ -42,12 +48,18 @@ export class Sheet {
 }
 
 export function restingPage(side: 'L' | 'R', angle: (s: number) => number, material: THREE.Material): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(1, 1, 64, 1);
+  const [nx, ny] = [64, 40];
+  const geo = new THREE.PlaneGeometry(1, 1, nx, ny);
   const pos = geo.attributes.position as THREE.BufferAttribute;
-  const row = new Float32Array(65 * 2);
-  traceRow(angle, 64, row);
-  for (let j = 0; j <= 1; j++)
-    for (let i = 0; i <= 64; i++) pos.setXYZ(j * 65 + i, (side === 'L' ? -1 : 1) * row[i * 2], (0.5 - j) * PAGE_H, row[i * 2 + 1] + 0.002);
+  const row = new Float32Array((nx + 1) * 2);
+  traceRow(angle, nx, row);
+  for (let j = 0; j <= ny; j++) {
+    const v = 1 - j / ny;
+    for (let i = 0; i <= nx; i++) {
+      const x = (side === 'L' ? -1 : 1) * row[i * 2];
+      pos.setXYZ(j * (nx + 1) + i, x, (v - 0.5) * PAGE_H, row[i * 2 + 1] + wave(side, i / nx, v) + 0.002);
+    }
+  }
   if (side === 'L') (material as THREE.ShaderMaterial).side = THREE.BackSide;
   return new THREE.Mesh(geo, material);
 }
