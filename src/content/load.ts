@@ -1,4 +1,4 @@
-import { kjvPassage, type KjvBook, type Passage, type Version } from './passage';
+import { storedPassage, type StoredBook, type Passage, type Version } from './passage';
 import { bookSlug, parseReference } from './reference';
 import { validateSchedule, type Schedule } from './schedule';
 
@@ -32,19 +32,18 @@ export async function loadSchedule(): Promise<Schedule> {
   return validateSchedule(await getJson(`${import.meta.env.BASE_URL}content/schedule.json`));
 }
 
-const books = new Map<string, Promise<KjvBook>>();
+const books = new Map<string, Promise<StoredBook>>();
 
-function loadKjvBook(book: string): Promise<KjvBook> {
-  const slug = bookSlug(book);
-  let p = books.get(slug);
+function loadBook(version: Version, book: string): Promise<StoredBook> {
+  const path = `content/${version.toLowerCase()}/${bookSlug(book)}.json`;
+  let p = books.get(path);
   if (!p) {
-    const path = `content/kjv/${slug}.json`;
-    p = getJson<KjvBook>(import.meta.env.BASE_URL + path).catch((e) => {
-      if (isNative) return getJson<KjvBook>(`${SITE}/${path}`);
+    p = getJson<StoredBook>(import.meta.env.BASE_URL + path).catch((e) => {
+      if (isNative) return getJson<StoredBook>(`${SITE}/${path}`);
       throw e;
     });
-    p.catch(() => books.delete(slug));
-    books.set(slug, p);
+    p.catch(() => books.delete(path));
+    books.set(path, p);
   }
   return p;
 }
@@ -74,5 +73,5 @@ async function loadEsv(reference: string): Promise<Passage> {
 export async function loadPassage(version: Version, reference: string): Promise<Passage> {
   if (version === 'ESV') return loadEsv(reference);
   const ref = parseReference(reference);
-  return kjvPassage(await loadKjvBook(ref.book), ref, reference);
+  return storedPassage(version, await loadBook(version, ref.book), ref, reference);
 }

@@ -1,4 +1,4 @@
-import type { Item, Passage } from './content/passage';
+import { VERSIONS, type Item, type Passage } from './content/passage';
 
 /** Page geometry in page units (1000 × 1400 = the 2.0 × 2.8 paper). */
 export const PAGE = { w: 1000, h: 1400, top: 128, bottom: 118, inner: 128, outer: 96 };
@@ -186,7 +186,7 @@ export function typeset(p: Passage, size: number, measure: Measure): Page[] {
     const x0 = i % 2 === 0 ? PAGE.outer : PAGE.inner;
     const mid = (text: string, font: string) => x0 + (width - measure(text, font)) / 2;
     const head = `30px ${DISPLAY}`;
-    const text = i % 2 === 0 ? p.reference : `${p.reference} · ${p.version}`;
+    const text = i % 2 === 0 ? p.reference : `${p.reference} · ${VERSIONS[p.version].short}`;
     if (i > 0) pg.glyphs.push({ text, font: head, color: '#5a3a22', x: mid(text, head), y: 88 });
     const folio = `500 26px ${BODY}`;
     pg.glyphs.push({ text: String(i + 1), font: folio, color: '#5a3a22', x: mid(String(i + 1), folio), y: PAGE.h - 58 });

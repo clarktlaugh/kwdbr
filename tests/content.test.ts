@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { italicRuns, kjvPassage, parseEsvText, type KjvBook } from '../src/content/passage';
+import { italicRuns, parseEsvText, storedPassage, type StoredBook, type Version } from '../src/content/passage';
 import { bookSlug, parseReference } from '../src/content/reference';
 import { currentIndex, dateLabel, localDate, podcastFor, validateSchedule } from '../src/content/schedule';
 
@@ -26,10 +26,10 @@ describe('schedule', () => {
     expect(schedule.readings[0]).toEqual({ date: '2027-01-01', passage: 'Genesis 1' });
     expect(schedule.readings[49]).toEqual({ date: '2027-12-10', passage: 'Genesis 50' });
   });
-  it('only lists passages whose KJV text is present', () => {
+  it.each(['KJV', 'ASV', 'BSB', 'JPS'] as Version[])('has every scheduled passage in the %s', (version) => {
     for (const { passage } of schedule.readings) {
       const ref = parseReference(passage);
-      expect(kjvPassage(json(`kjv/${bookSlug(ref.book)}.json`), ref, passage).paras.length).toBeGreaterThan(1);
+      expect(storedPassage(version, json(`${version.toLowerCase()}/${bookSlug(ref.book)}.json`), ref, passage).paras.length).toBeGreaterThan(1);
     }
   });
   it('changes reading on the day itself', () => {
@@ -62,19 +62,39 @@ describe('schedule', () => {
 });
 
 describe('KJV', () => {
-  const genesis: KjvBook = json('kjv/genesis.json');
+  const genesis: StoredBook = json('kjv/genesis.json');
   it('has every chapter and verse', () => {
     expect(genesis.chapters).toHaveLength(50);
     expect(genesis.chapters.flat()).toHaveLength(1533);
-    expect(genesis.chapters.flat().every((v) => v.length > 5)).toBe(true);
-    expect(genesis.chapters[17][2]).toContain('My Lord, if now'); // not LORD
+    expect((genesis.chapters as string[][]).flat().every((v) => v.length > 5)).toBe(true);
+    expect((genesis.chapters as string[][])[17][2]).toContain('My Lord, if now'); // not LORD
   });
   it('selects verse ranges across chapters', () => {
-    const p = kjvPassage(genesis, parseReference('Genesis 1:30-2:2'), 'Genesis 1:30-2:2');
+    const p = storedPassage('KJV', genesis, parseReference('Genesis 1:30-2:2'), 'Genesis 1:30-2:2');
     expect(p.paras.map((x) => (x.kind === 'chapter' ? `c${x.n}` : (x.items[0] as { v: number }).v))).toEqual(['c1', 30, 31, 'c2', 1, 2]);
   });
   it('sets supplied words in italics', () => {
     expect(italicRuns('darkness [was] upon')).toEqual([{ t: 'darkness ' }, { t: 'was', i: true }, { t: ' upon' }]);
+  });
+});
+
+describe('other translations', () => {
+  it('has every verse of Genesis exactly once, in order', () => {
+    for (const v of ['ASV', 'BSB', 'JPS'] as Version[]) {
+      const p = storedPassage(v, json(`${v.toLowerCase()}/genesis.json`), parseReference('Genesis 1-50'), 'Genesis 1-50');
+      const numbers = p.paras.flatMap((x) => (x.kind === 'chapter' ? [] : x.items.flatMap((i) => ('v' in i ? [i.v] : []))));
+      expect(numbers).toHaveLength(1533);
+      expect(numbers.every((n, i) => n === 1 || n === numbers[i - 1] + 1)).toBe(true);
+    }
+  });
+  it('keeps the wording of the 1917 Tanakh', () => {
+    const text = JSON.stringify(json('jps/genesis.json'));
+    expect(text).not.toMatch(/HaShem|G-d|L-rd|agotten|aconfound/);
+    expect(text).toContain('that the LORD God made earth and heaven');
+  });
+  it('trims BSB paragraphs to the verses asked for', () => {
+    const p = storedPassage('BSB', json('bsb/genesis.json'), parseReference('Genesis 2:23-24'), 'Genesis 2:23-24');
+    expect(p.paras.map((x) => x.kind)).toEqual(['chapter', 'prose', 'poetry', 'poetry', 'poetry', 'poetry', 'prose']);
   });
 });
 

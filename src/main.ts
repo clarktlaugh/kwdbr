@@ -4,7 +4,7 @@ import '@fontsource/eb-garamond/latin-600.css';
 import '@fontsource/im-fell-english-sc/latin-400.css';
 import './style.css';
 import { isNative, loadPassage, loadSchedule } from './content/load';
-import type { Passage, Version } from './content/passage';
+import { VERSIONS, type Passage, type Version } from './content/passage';
 import { currentIndex, dateLabel, localDate, podcastFor, startsLabel, type Schedule } from './content/schedule';
 import { PageTextures } from './pages';
 import { Desk } from './scene/desk';
@@ -67,8 +67,7 @@ function controls(): void {
   $('size').textContent = String(settings.fontSize);
   $<HTMLButtonElement>('smaller').disabled = settings.fontSize <= FONT.min;
   $<HTMLButtonElement>('larger').disabled = settings.fontSize >= FONT.max;
-  for (const b of document.querySelectorAll<HTMLElement>('[data-version]'))
-    b.setAttribute('aria-pressed', String(b.dataset.version === (passage?.version ?? settings.version)));
+  $<HTMLSelectElement>('version').value = passage?.version ?? settings.version;
 }
 
 // ------------------------------------------------------------------ turning
@@ -154,8 +153,9 @@ async function openReading(index: number, version: Version = settings.version, k
   } catch (e) {
     if (mine !== request) return;
     const message = e instanceof Error ? e.message : String(e);
-    if (version === 'ESV') {
-      toast(`${message} Showing the KJV.`);
+    if (version !== 'KJV') {
+      if (version !== 'ESV') console.error(e);
+      toast(`${version === 'ESV' ? message : `${reference} is not available in the ${VERSIONS[version].name}.`} Showing the KJV.`);
       return openReading(index, 'KJV', keepPage);
     }
     console.error(e);
@@ -320,12 +320,14 @@ $('prev').onclick = () => turn(-1);
 $('next').onclick = () => turn(1);
 $('smaller').onclick = () => resizeText(-1);
 $('larger').onclick = () => resizeText(1);
-for (const b of document.querySelectorAll<HTMLElement>('[data-version]'))
-  b.onclick = () => {
-    settings.version = b.dataset.version as Version;
-    saveSettings(storage(), settings);
-    void openReading(reading, settings.version, false);
-  };
+const picker = $<HTMLSelectElement>('version');
+picker.replaceChildren(...Object.entries(VERSIONS).map(([id, { short, name }]) => Object.assign(new Option(short, id), { title: name })));
+picker.onchange = () => {
+  settings.version = picker.value as Version;
+  saveSettings(storage(), settings);
+  void openReading(reading);
+  picker.blur(); // so the arrow keys go back to turning pages
+};
 for (const b of document.querySelectorAll<HTMLElement>('[data-dialog]'))
   b.onclick = () => {
     const d = $<HTMLDialogElement>(b.dataset.dialog!);

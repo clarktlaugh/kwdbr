@@ -1,4 +1,4 @@
-import type { Version } from './content/passage';
+import { VERSIONS, type Version } from './content/passage';
 
 export const FONT = { min: 14, max: 40, step: 2, fallback: 20 };
 
@@ -28,7 +28,7 @@ export function loadSettings(store: Pick<Storage, 'getItem'>): Settings {
   const n = Number(raw.fontSize);
   return {
     fontSize: n >= FONT.min && n <= FONT.max ? n : FONT.fallback,
-    version: raw.version === 'ESV' ? 'ESV' : 'KJV',
+    version: raw.version && Object.hasOwn(VERSIONS, raw.version) ? raw.version : 'KJV',
   };
 }
 

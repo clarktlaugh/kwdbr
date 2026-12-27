@@ -23,7 +23,9 @@ Each reading stays open from its date until the next one begins, so weekly, dail
 
 To generate one chapter every N days: `node scripts/make-schedule.mjs Genesis 2027-01-01 7`
 
-To add another book's KJV text: `node scripts/import-kjv.mjs Exodus`
+To add another book: `node scripts/import-kjv.mjs Exodus` for the KJV, and `node scripts/import-translations.mjs Exodus` for the ASV, BSB and Tanakh.
+
+The Tanakh follows Hebrew verse numbering, so a few chapters break one verse earlier or later than in the others (Genesis 31:55 is 32:1).
 
 To preview another day: add `?date=2027-03-05` to the address.
 

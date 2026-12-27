@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { kjvPassage } from '../src/content/passage';
+import { storedPassage } from '../src/content/passage';
 import { parseReference } from '../src/content/reference';
 import { FONT, loadSettings, saveSettings } from '../src/settings';
 import { PAGE, pageOfWord, typeset } from '../src/typeset';
 
 const genesis = JSON.parse(readFileSync(new URL('../public/content/kjv/genesis.json', import.meta.url), 'utf8'));
 const measure = (t: string, font: string) => t.length * Number(/([\d.]+)px/.exec(font)![1]) * 0.42;
-const passage = (n: number) => kjvPassage(genesis, parseReference(`Genesis ${n}`), `Genesis ${n}`);
+const passage = (n: number) => storedPassage('KJV', genesis, parseReference(`Genesis ${n}`), `Genesis ${n}`);
 const squash = (s: string) => s.replace(/\s/g, '');
 
 describe('typesetting', () => {

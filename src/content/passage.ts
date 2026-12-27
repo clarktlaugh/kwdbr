@@ -1,6 +1,15 @@
 import type { Reference } from './reference';
 
-export type Version = 'KJV' | 'ESV';
+export type Version = 'KJV' | 'ASV' | 'BSB' | 'JPS' | 'ESV';
+
+/** In menu order. */
+export const VERSIONS: Record<Version, { short: string; name: string }> = {
+  KJV: { short: 'KJV', name: 'King James Version' },
+  ASV: { short: 'ASV', name: 'American Standard Version' },
+  BSB: { short: 'BSB', name: 'Berean Standard Bible' },
+  JPS: { short: 'Tanakh', name: 'Tanakh (JPS 1917)' },
+  ESV: { short: 'ESV', name: 'English Standard Version' },
+};
 
 export type Item = { v: number } | { t: string; i?: boolean };
 
@@ -16,9 +25,10 @@ export interface Passage {
   notice?: string;
 }
 
-export interface KjvBook {
+/** A stored book: plain verses, or for the BSB its own paragraphs and poetry. */
+export interface StoredBook {
   book: string;
-  chapters: string[][];
+  chapters: string[][] | Para[][];
 }
 
 /** Turns "darkness [was] upon" into roman and italic runs, as printed KJVs mark supplied words. */
@@ -29,18 +39,36 @@ export function italicRuns(text: string): Item[] {
     .map((t) => (t.startsWith('[') ? { t: t.slice(1, -1), i: true } : { t }));
 }
 
-export function kjvPassage(book: KjvBook, ref: Reference, reference: string): Passage {
+/** Keeps only the wanted verses of a chapter set in paragraphs. */
+function trimParas(paras: Para[], from: number, to: number): Para[] {
+  let v = 0;
+  return paras.flatMap((p) => {
+    if (p.kind === 'chapter') return [];
+    const items = p.items.filter((it) => {
+      if ('v' in it) v = it.v;
+      return v >= from && v <= to;
+    });
+    return items.length ? [{ ...p, items }] : [];
+  });
+}
+
+const lastVerse = (paras: Para[]) => Math.max(...paras.flatMap((p) => (p.kind === 'chapter' ? [] : p.items.map((it) => ('v' in it ? it.v : 0)))));
+
+export function storedPassage(version: Version, book: StoredBook, ref: Reference, reference: string): Passage {
   const paras: Para[] = [];
   for (let c = ref.startChapter; c <= ref.endChapter; c++) {
-    const verses = book.chapters[c - 1];
-    if (!verses) throw new Error(`${book.book} has no chapter ${c}`);
+    const chapter = book.chapters[c - 1];
+    if (!chapter?.length) throw new Error(`${book.book} has no chapter ${c}`);
+    const verses = typeof chapter[0] === 'string' ? (chapter as string[]) : null;
+    const count = verses ? verses.length : lastVerse(chapter as Para[]);
     const from = c === ref.startChapter ? (ref.startVerse ?? 1) : 1;
-    const to = c === ref.endChapter ? (ref.endVerse ?? verses.length) : verses.length;
-    if (from > verses.length || to > verses.length) throw new Error(`${book.book} ${c} has only ${verses.length} verses`);
+    const to = c === ref.endChapter ? (ref.endVerse ?? count) : count;
+    if (from > count || to > count) throw new Error(`${book.book} ${c} has only ${count} verses`);
     paras.push({ kind: 'chapter', n: c });
-    for (let v = from; v <= to; v++) paras.push({ kind: 'verse', items: [{ v }, ...italicRuns(verses[v - 1])] });
+    if (verses) for (let v = from; v <= to; v++) paras.push({ kind: 'verse', items: [{ v }, ...italicRuns(verses[v - 1])] });
+    else paras.push(...trimParas(chapter as Para[], from, to));
   }
-  return { version: 'KJV', reference, paras };
+  return { version, reference, paras };
 }
 
 /**
