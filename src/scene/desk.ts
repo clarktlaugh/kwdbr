@@ -1,0 +1,257 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { bakedMaterial, CANDLE, flameMaterial, glowMaterial, light, pageMaterial, sheetMaterial, type BakeSet } from './materials';
+import { restAngle } from './pageCurve';
+import { restingPage, Sheet } from './sheet';
+
+const FOV = 33;
+const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+interface Pose { pos: THREE.Vector3; at: THREE.Vector3; fov: number }
+
+/** The room: baked scenery, live pages, flame and camera. */
+export class Desk {
+  readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  /** Art axes (z up) to three's axes. */
+  private readonly world = new THREE.Group();
+  private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
+  private readonly loader = new THREE.TextureLoader();
+  private pageL!: THREE.ShaderMaterial;
+  private pageR!: THREE.ShaderMaterial;
+  private sheet!: Sheet;
+  private flame!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private glow!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private blank: THREE.Texture;
+
+  /** 0 at the desk, 1 leaning over the page. */
+  zoom = 0;
+  zoomTarget = 0;
+  /** In single-page view: -1 looks at the left page, 1 at the right. */
+  sideTarget = -1;
+  private side = -1;
+  private pointer = new THREE.Vector2();
+  private look = new THREE.Vector2();
+  private turning: { from: number; to: number; at: number; ms: number; done: () => void } | null = null;
+  private last = 0;
+  private time = 0;
+  private lean = 0;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1;
+    this.renderer.setClearColor(0x050302);
+    this.world.rotation.x = -Math.PI / 2;
+    this.scene.add(this.world);
+    this.blank = this.finish(new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1));
+  }
+
+  private finish(t: THREE.Texture): THREE.Texture {
+    t.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+    t.needsUpdate = true;
+    return t;
+  }
+
+  private async texture(name: string, colorSpace: THREE.ColorSpace = THREE.NoColorSpace, flipY = false): Promise<THREE.Texture> {
+    const t = await this.loader.loadAsync(`/scene/${name}.webp`);
+    t.flipY = flipY;
+    t.colorSpace = colorSpace;
+    return this.finish(t);
+  }
+
+  private async bake(name: string, flipY = false): Promise<BakeSet> {
+    const [amb, A, B] = await Promise.all(['amb', 'A', 'B'].map((p) => this.texture(`${name}_${p}`, THREE.NoColorSpace, flipY)));
+    return { amb, A, B };
+  }
+
+  async load(): Promise<void> {
+    const names = ['table', 'wall', 'candle', 'dish', 'cover', 'block', 'ribbon'];
+    // glTF flips V, so scenery textures stay unflipped; the pages are built here with V up.
+    const [gltf, paper, L, R, ...sets] = await Promise.all([
+      new GLTFLoader().loadAsync('/scene/desk.glb'),
+      this.texture('paper', THREE.SRGBColorSpace, true),
+      this.bake('pageL', true),
+      this.bake('pageR', true),
+      ...names.map((n) => this.bake(n)),
+    ]);
+    names.forEach((n, i) => {
+      const o = gltf.scene.getObjectByName(n) as THREE.Mesh;
+      o.material = bakedMaterial(n, sets[i]);
+      if (n === 'ribbon') (o.material as THREE.Material).side = THREE.DoubleSide;
+    });
+    this.scene.add(gltf.scene);
+
+    this.pageL = pageMaterial('pageL', L, paper, this.blank);
+    this.pageR = pageMaterial('pageR', R, paper, this.blank);
+    this.world.add(restingPage('L', (s) => restAngle('L', s), this.pageL), restingPage('R', (s) => restAngle('R', s), this.pageR));
+    this.sheet = new Sheet(sheetMaterial(R, L, paper, this.blank));
+    this.world.add(this.sheet.mesh);
+
+    const wick = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, -0.44], [0.005, 0, -0.3], [0.02, 0, -0.22], [0.045, -0.01, -0.17]].map((p) => new THREE.Vector3(...p))), 12, 0.014, 8),
+      new THREE.MeshBasicMaterial({ color: 0x0c0604 }),
+    );
+    wick.position.copy(CANDLE);
+    this.world.add(wick);
+
+    // Flame and glow live in three's axes so they can turn towards the camera.
+    const at = new THREE.Vector3(CANDLE.x + 0.02, CANDLE.z, -CANDLE.y);
+    this.flame = new THREE.Mesh(new THREE.PlaneGeometry(0.30, 0.74).translate(0, 0.37, 0), flameMaterial());
+    this.flame.position.copy(at).y -= 0.30;
+    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 6.5), glowMaterial());
+    this.glow.position.copy(at).y += 0.02;
+    this.flame.renderOrder = 2;
+    this.glow.renderOrder = 3;
+    this.scene.add(this.flame, this.glow);
+
+    addEventListener('pointermove', (e) => this.pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1));
+    new ResizeObserver(() => this.resize()).observe(this.canvas);
+    this.resize();
+    this.renderer.setAnimationLoop((t) => this.frame(t));
+  }
+
+  /** Two pages when the window is wide enough to read both. */
+  get single(): boolean {
+    return this.canvas.clientWidth / this.canvas.clientHeight < 1.05;
+  }
+
+  private readingPose(): Pose {
+    const aspect = this.camera.aspect;
+    const w = this.single ? 2.0 : 4.12;
+    const h = this.single ? 3.0 : 3.12;
+    // Keep the foot of the page clear of the toolbar.
+    const barShare = 64 / this.canvas.clientHeight;
+    const d = Math.max(h / (1 - barShare) / (2 * TAN), w / (2 * TAN * aspect));
+    const visible = 2 * TAN * d;
+    const y = -(visible * barShare) / 2;
+    const x = this.single ? this.side * 0.96 : 0;
+    const tilt = 0.10;
+    const top = 0.6;
+    return { pos: new THREE.Vector3(x, top + d * Math.cos(tilt), -y + d * Math.sin(tilt)), at: new THREE.Vector3(x, top, -y), fov: FOV };
+  }
+
+  private deskPose(): Pose {
+    const a = this.camera.aspect;
+    const wide = { pos: new THREE.Vector3(0, 4.7, 7.6), at: new THREE.Vector3(0, 0.62, -0.55), fov: FOV };
+    if (a >= 1.5) return wide;
+    // Narrow windows: rise, step back and centre on candle and book together.
+    const k = THREE.MathUtils.clamp((1.5 - a) / 1.0, 0, 1);
+    const fov = FOV + 13 * k;
+    const at = new THREE.Vector3(-0.42 * k, 0.62 - 0.4 * k, -0.55 + 0.75 * k);
+    const pitch = THREE.MathUtils.degToRad(27 + 21 * k);
+    const half = 3.35 - 0.15 * k;
+    const d = Math.max(9.1, half / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * a) + 0.7);
+    return { pos: new THREE.Vector3(at.x, at.y + d * Math.sin(pitch), at.z + d * Math.cos(pitch)), at, fov };
+  }
+
+  /** CSS pixels per page unit (1/1000 of the page width) at reading distance. */
+  get pxPerUnit(): number {
+    const p = this.readingPose();
+    const d = p.pos.distanceTo(p.at);
+    return this.canvas.clientHeight / (2 * TAN * d) / 500;
+  }
+
+  resize(): void {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ------------------------------------------------------------- pages
+  setPages(left: THREE.Texture | null, right: THREE.Texture | null): void {
+    this.pageL.uniforms.tText.value = left ?? this.blank;
+    this.pageR.uniforms.tText.value = right ?? this.blank;
+  }
+
+  /** Lays the loose leaf over the book, ready to be moved with poseSheet or releaseSheet. */
+  lift(front: THREE.Texture | null, back: THREE.Texture | null, t: number): void {
+    this.sheet.mesh.material.uniforms.tFront.value = front ?? this.blank;
+    this.sheet.mesh.material.uniforms.tBack.value = back ?? this.blank;
+    this.sheet.pose(t);
+    this.sheet.show(true);
+  }
+
+  poseSheet(t: number): void {
+    this.sheet.pose(t);
+  }
+
+  releaseSheet(from: number, to: number, done: () => void): void {
+    const ms = reduced.matches ? 1 : 350 + 850 * Math.abs(to - from);
+    this.turning = { from, to, at: performance.now(), ms, done };
+  }
+
+  // ------------------------------------------------------------- frame
+  private frame(now: number): void {
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.time += dt;
+
+    const follow = (rate: number) => (reduced.matches ? 1 : 1 - Math.exp(-dt * rate));
+    this.zoom += (this.zoomTarget - this.zoom) * follow(3.2);
+    if (Math.abs(this.zoomTarget - this.zoom) < 0.0004) this.zoom = this.zoomTarget;
+    this.side += (this.sideTarget - this.side) * follow(5);
+    this.look.lerp(this.pointer, follow(2));
+
+    if (this.turning) {
+      const { from, to, at, ms, done } = this.turning;
+      const k = Math.min(1, Math.max(0, (performance.now() - at) / ms));
+      this.sheet.pose(from + (to - from) * (k * k * (3 - 2 * k)));
+      if (k === 1) {
+        this.turning = null;
+        this.sheet.show(false);
+        done();
+      }
+    }
+
+    this.flicker();
+    const a = this.deskPose();
+    const b = this.readingPose();
+    const z = ease(THREE.MathUtils.clamp(this.zoom, 0, 1));
+    this.camera.position.lerpVectors(a.pos, b.pos, z);
+    const at = a.at.lerp(b.at, z);
+    this.camera.fov = THREE.MathUtils.lerp(a.fov, b.fov, z);
+    if (!reduced.matches) {
+      const sway = 1 - z * 0.9;
+      this.camera.position.x += this.look.x * 0.22 * sway;
+      this.camera.position.y -= this.look.y * 0.12 * sway;
+    }
+    this.camera.lookAt(at);
+    this.camera.updateProjectionMatrix();
+    // Eyes adjust when you lean in to read.
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 2.1, z);
+
+    const yaw = Math.atan2(this.camera.position.x - this.flame.position.x, this.camera.position.z - this.flame.position.z);
+    this.flame.rotation.y = yaw;
+    this.glow.quaternion.copy(this.camera.quaternion);
+    this.glow.material.uniforms.uFade.value = 1 - 0.75 * z;
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private flicker(): void {
+    const t = this.time;
+    if (reduced.matches) {
+      light.uCandle.value = 1;
+      light.uSway.value = 0.4;
+      return;
+    }
+    // Incommensurate waves: calm most of the time, with an occasional gutter.
+    const breath = 0.035 * Math.sin(t * 1.7) + 0.03 * Math.sin(t * 2.9 + 1.3);
+    const quiver = 0.022 * Math.sin(t * 11.3) * Math.sin(t * 1.1) + 0.016 * Math.sin(t * 17.9 + Math.sin(t * 3.1) * 2);
+    const gust = Math.max(0, Math.sin(t * 0.37) * Math.sin(t * 0.91 + 2) - 0.55) * 1.9;
+    // Hold the light steadier while reading.
+    const calm = 1 - 0.55 * this.zoom;
+    light.uCandle.value = 1 + calm * (breath + quiver - gust * (0.10 + 0.09 * Math.sin(t * 13)));
+    this.lean = 0.28 * Math.sin(t * 1.3) * Math.sin(t * 0.7 + 1) + 0.10 * Math.sin(t * 4.7) + gust * 0.5 * Math.sin(t * 9);
+    light.uSway.value = THREE.MathUtils.clamp(0.45 + this.lean * 1.1 * calm, 0, 1);
+    light.uSeed.value = (t * 60) % 97;
+    this.flame.material.uniforms.uTime.value = t;
+    this.flame.material.uniforms.uLean.value = this.lean;
+  }
+}

@@ -1,0 +1,53 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { kjvPassage } from '../src/content/passage';
+import { parseReference } from '../src/content/reference';
+import { FONT, loadSettings, saveSettings } from '../src/settings';
+import { PAGE, pageOfWord, typeset } from '../src/typeset';
+
+const genesis = JSON.parse(readFileSync(new URL('../public/content/kjv/genesis.json', import.meta.url), 'utf8'));
+const measure = (t: string, font: string) => t.length * Number(/([\d.]+)px/.exec(font)![1]) * 0.42;
+const passage = (n: number) => kjvPassage(genesis, parseReference(`Genesis ${n}`), `Genesis ${n}`);
+const squash = (s: string) => s.replace(/\s/g, '');
+
+describe('typesetting', () => {
+  it.each([22, 32, 60, 110])('keeps every word inside the page at size %i', (size) => {
+    for (const n of [1, 10, 24, 49]) {
+      const p = passage(n);
+      const pages = typeset(p, size, measure);
+      const body = pages.flatMap((pg) => pg.glyphs);
+      for (const g of body) {
+        expect(g.y).toBeLessThanOrEqual(PAGE.h - 40);
+        expect(g.x).toBeGreaterThan(0);
+        expect(g.x + measure(g.text, g.font)).toBeLessThan(PAGE.w);
+      }
+      // Nothing lost: the drop cap replaces verse 1's number, all else must be present in order.
+      const want = squash(p.paras.flatMap((x) => (x.kind === 'chapter' ? [] : x.items.map((i) => ('v' in i ? (i.v === 1 ? '' : i.v) : i.t)))).join('')).replace('¶', '');
+      const heads = new Set(['Genesis', `Chapter ${n}`, `Genesis ${n}`, `Genesis ${n} · KJV`]);
+      const got = squash(pages.map((pg) => pg.glyphs.filter((g) => !heads.has(g.text) && g.y !== PAGE.h - 58).map((g) => g.text).join('')).join('')).replace('¶', '');
+      expect(got).toBe(want);
+    }
+  });
+  it('keeps the place when the size changes', () => {
+    const small = typeset(passage(1), 24, measure);
+    const large = typeset(passage(1), 60, measure);
+    expect(large.length).toBeGreaterThan(small.length);
+    const i = pageOfWord(large, small[1].firstWord);
+    expect(large[i].firstWord).toBeLessThanOrEqual(small[1].firstWord);
+    expect(large[i + 1].firstWord).toBeGreaterThan(small[1].firstWord);
+  });
+});
+
+describe('settings', () => {
+  it('round-trips and survives bad data', () => {
+    const m = new Map<string, string>();
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    expect(loadSettings(store)).toEqual({ fontSize: FONT.fallback, version: 'KJV' });
+    saveSettings(store, { fontSize: 28, version: 'ESV' });
+    expect(loadSettings(store)).toEqual({ fontSize: 28, version: 'ESV' });
+    m.set('settings', '{oops');
+    expect(loadSettings(store).fontSize).toBe(FONT.fallback);
+    m.set('settings', '{"fontSize":9000}');
+    expect(loadSettings(store).fontSize).toBe(FONT.fallback);
+  });
+});

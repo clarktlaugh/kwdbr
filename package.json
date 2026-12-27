@@ -1,0 +1,28 @@
+{
+  "name": "kwdbr",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource/eb-garamond": "^6.0.1",
+    "@fontsource/im-fell-english": "^6.0.0",
+    "@fontsource/im-fell-english-sc": "^6.0.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^7.1.1",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

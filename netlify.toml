@@ -1,0 +1,33 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+  environment = { NODE_VERSION = "22" }
+
+# Stable links; GitHub serves the newest release's files.
+[[redirects]]
+  from = "/download/mac"
+  to = "https://github.com/clarktlaugh/kwdbr/releases/latest/download/Daily-Bible-Reading-mac.dmg"
+  status = 302
+
+[[redirects]]
+  from = "/download/windows"
+  to = "https://github.com/clarktlaugh/kwdbr/releases/latest/download/Daily-Bible-Reading-windows-setup.exe"
+  status = 302
+
+# The desktop app reads the schedule and KJV text from here.
+[[headers]]
+  for = "/content/*"
+  [headers.values]
+    Access-Control-Allow-Origin = "*"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/scene/*"
+  [headers.values]
+    Cache-Control = "public, max-age=86400"
