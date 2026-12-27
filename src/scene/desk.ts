@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { daylightAt } from './daylight';
 import { bakedMaterial, CANDLE, flameMaterial, glowMaterial, light, pageMaterial, PASSES, sheetMaterial, skyMaterial, type BakeSet } from './materials';
 import { restAngle } from './pageCurve';
+import { Ribbon, type Marker } from './ribbon';
 import { restingPage, Sheet } from './sheet';
 
 const FOV = 33;
@@ -23,10 +24,11 @@ export class Desk {
   private pageL!: THREE.ShaderMaterial;
   private pageR!: THREE.ShaderMaterial;
   private sheet!: Sheet;
+  private ribbon!: Ribbon;
   private flame!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private glow!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private blank: THREE.Texture;
-  private readonly sky = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), skyMaterial());
+  private readonly sky = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.2), skyMaterial());
   private brightness = 0;
   private hourChecked = 0;
   /** The clock behind the window; replaced when previewing another hour. */
@@ -46,7 +48,7 @@ export class Desk {
   private lean = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1;
     this.renderer.setClearColor(0x050302);
@@ -74,7 +76,7 @@ export class Desk {
   }
 
   async load(): Promise<void> {
-    const names = ['table', 'wall', 'window', 'bars', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves', 'ribbon'];
+    const names = ['table', 'wall', 'window', 'bars', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves'];
     // glTF flips V, so scenery textures stay unflipped; the pages are built here with V up.
     const [gltf, paperL, paperR, L, R, ...sets] = await Promise.all([
       new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}scene/desk.glb`),
@@ -87,12 +89,11 @@ export class Desk {
     names.forEach((n, i) => {
       const o = gltf.scene.getObjectByName(n) as THREE.Mesh;
       o.material = bakedMaterial(n, sets[i]);
-      if (n === 'ribbon') (o.material as THREE.Material).side = THREE.DoubleSide;
     });
     this.scene.add(gltf.scene);
 
-    // The view outside; art/scene.py puts the opening at x 2.55, from 0.78 to 3.05 high.
-    this.sky.position.set(2.55, 1.915, -5.36);
+    // The view outside; art/scene.py puts the opening at x 2.55, from 0.62 to 5.15 high.
+    this.sky.position.set(2.55, 3.055, -5.36);
     this.scene.add(this.sky);
     this.setHour();
 
@@ -101,6 +102,8 @@ export class Desk {
     this.world.add(restingPage('L', (s) => restAngle('L', s), this.pageL), restingPage('R', (s) => restAngle('R', s), this.pageR));
     this.sheet = new Sheet(sheetMaterial(R, L, paperR, paperL, this.blank));
     this.world.add(this.sheet.mesh);
+    this.ribbon = new Ribbon(L, R);
+    this.world.add(this.ribbon.object);
 
     const wick = new THREE.Mesh(
       new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, -0.44], [0.005, 0, -0.3], [0.02, 0, -0.22], [0.045, -0.01, -0.17]].map((p) => new THREE.Vector3(...p))), 12, 0.014, 8),
@@ -180,7 +183,7 @@ export class Desk {
   private setHour(): void {
     const d = daylightAt(this.clock());
     // Strengths balance the bakes against the candle: it leads at night, the window by day.
-    light.uSky.value.copy(d.sky).multiplyScalar(1.5);
+    light.uSky.value.copy(d.sky).multiplyScalar(1.15);
     light.uSun.value.copy(d.sun).multiplyScalar(4.5);
     this.brightness = Math.min(1, d.sky.g + 0.3 * d.sun.r);
     light.uAmbient.value = 0.8 + 0.35 * this.brightness;
@@ -193,7 +196,8 @@ export class Desk {
   }
 
   // ------------------------------------------------------------- pages
-  setPages(left: THREE.Texture | null, right: THREE.Texture | null): void {
+  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker | null): void {
+    this.ribbon.set(marker);
     this.pageL.uniforms.tText.value = this.pageR.uniforms.tFacing.value = left ?? this.blank;
     this.pageR.uniforms.tText.value = this.pageL.uniforms.tFacing.value = right ?? this.blank;
   }
@@ -238,6 +242,7 @@ export class Desk {
       }
     }
 
+    this.ribbon.step(dt);
     this.flicker();
     if (now - this.hourChecked > 5000) {
       this.hourChecked = now;

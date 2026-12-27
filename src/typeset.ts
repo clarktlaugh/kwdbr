@@ -20,6 +20,8 @@ export interface Page {
   glyphs: Glyphs[];
   /** Index of the first word on the page; lets a place survive re-pagination. */
   firstWord: number;
+  /** How far down the page the text runs, 0 at the head and 1 at the foot. */
+  end: number;
 }
 
 export type Measure = (text: string, font: string) => number;
@@ -46,7 +48,7 @@ export function typeset(p: Passage, size: number, measure: Measure): Page[] {
   const left = () => (pages.length % 2 === 1 ? PAGE.outer : PAGE.inner); // page 1 is a left-hand page
 
   const newPage = () => {
-    page = { glyphs: [], firstWord: count };
+    page = { glyphs: [], firstWord: count, end: 0 };
     pages.push(page);
     y = PAGE.top;
   };
@@ -180,6 +182,8 @@ export function typeset(p: Passage, size: number, measure: Measure): Page[] {
       y += s * 1.25;
     }
   }
+
+  for (const pg of pages) pg.end = (Math.max(...pg.glyphs.map((s) => s.y)) + size * 0.3) / PAGE.h;
 
   // Running heads and folios.
   pages.forEach((pg, i) => {

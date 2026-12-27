@@ -48,9 +48,16 @@ function layout(): void {
 
 const spread = () => page - (page % 2);
 
+/** Opens the book at two pages, with the ribbon marking where the week's reading ends. */
+function open(left: number, right: number): void {
+  const last = pages.length - 1;
+  const at = last === left ? 'L' : last === right ? 'R' : 'tucked';
+  desk.setPages(textures.get(left), textures.get(right), { at, end: pages[last].end, under: Math.max(0, Math.ceil((last - right) / 2)) });
+}
+
 function show(): void {
   const s = spread();
-  desk.setPages(textures.get(s), textures.get(s + 1));
+  open(s, s + 1);
   desk.sideTarget = page % 2 ? 1 : -1;
   controls();
   setTimeout(() => !busy && textures.settle(s), 60);
@@ -89,10 +96,10 @@ function beginTurn(dir: 1 | -1): Turn | null {
   busy = true;
   if (dir > 0) {
     desk.lift(textures.get(s + 1), textures.get(s + 2), 0);
-    desk.setPages(textures.get(s), textures.get(s + 3));
+    open(s, s + 3);
   } else {
     desk.lift(textures.get(s - 1), textures.get(s), 1);
-    desk.setPages(textures.get(s - 2), textures.get(s + 1));
+    open(s - 2, s + 1);
   }
   return { dir, target, t: dir > 0 ? 0 : 1 };
 }

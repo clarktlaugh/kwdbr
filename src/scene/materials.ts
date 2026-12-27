@@ -91,6 +91,38 @@ const PAPER = /* glsl */ `
   vec3 offset(sampler2D t, vec2 uv) { return mix(vec3(1.0), vec3(0.72, 0.60, 0.46), (1.0 - texture2D(t, uv, 2.5).g) * 0.30); }
 `;
 
+/** Shadow and contact shading from the turning sheet; needs vPos. */
+const SHEET_SHADOW = /* glsl */ `
+  uniform vec2 uSheet[9];
+  uniform float uSheetOn;
+  const vec3 C = vec3(${CANDLE.toArray().join(',')});
+  // Does the turning sheet stand between this point and the flame?
+  float sheetShadow() {
+    if (uSheetOn < 0.01) return 1.0;
+    float lit = atan(C.z - vPos.z, max(vPos.x - C.x, 0.02));
+    float hi = -1.0;
+    for (int i = 0; i < 8; i++) for (int j = 0; j < 3; j++) {
+      vec2 q = mix(uSheet[i], uSheet[i + 1], float(j) / 3.0);
+      float dx = vPos.x - q.x;
+      if (dx < 0.015 || q.x < C.x) continue;
+      float y = mix(vPos.y, C.y, dx / (vPos.x - C.x));
+      float inside = 1.0 - smoothstep(1.32, 1.5, abs(y));
+      hi = max(hi, mix(-1.0, atan(q.y - vPos.z - 0.012, dx), inside));
+    }
+    return 1.0 - uSheetOn * 0.86 * smoothstep(-0.07, 0.05, hi - lit);
+  }
+  // Contact shading where the sheet hovers just above the page.
+  float sheetOcclusion() {
+    if (uSheetOn < 0.01) return 1.0;
+    float o = 0.0;
+    for (int i = 0; i < 9; i++) {
+      vec2 d = uSheet[i] - vPos.xz;
+      o = max(o, exp(-dot(d, d) * 5.0));
+    }
+    return 1.0 - 0.4 * uSheetOn * o;
+  }
+`;
+
 export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE.Texture, text: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...light, ...bakeUniforms(name, set), tPaper: { value: paper }, tText: { value: text }, tFacing: { value: text } },
@@ -101,35 +133,7 @@ export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE
     fragmentShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vPos;
       uniform sampler2D tText, tFacing, tPaper;
-      uniform vec2 uSheet[9];
-      uniform float uSheetOn;
-      ${COMMON} ${PAPER}
-      const vec3 C = vec3(${CANDLE.toArray().join(',')});
-      // Does the turning sheet stand between this point and the flame?
-      float sheetShadow() {
-        if (uSheetOn < 0.01) return 1.0;
-        float lit = atan(C.z - vPos.z, max(vPos.x - C.x, 0.02));
-        float hi = -1.0;
-        for (int i = 0; i < 8; i++) for (int j = 0; j < 3; j++) {
-          vec2 q = mix(uSheet[i], uSheet[i + 1], float(j) / 3.0);
-          float dx = vPos.x - q.x;
-          if (dx < 0.015 || q.x < C.x) continue;
-          float y = mix(vPos.y, C.y, dx / (vPos.x - C.x));
-          float inside = 1.0 - smoothstep(1.32, 1.5, abs(y));
-          hi = max(hi, mix(-1.0, atan(q.y - vPos.z - 0.012, dx), inside));
-        }
-        return 1.0 - uSheetOn * 0.86 * smoothstep(-0.07, 0.05, hi - lit);
-      }
-      // Contact shading where the sheet hovers just above the page.
-      float sheetOcclusion() {
-        if (uSheetOn < 0.01) return 1.0;
-        float o = 0.0;
-        for (int i = 0; i < 9; i++) {
-          vec2 d = uSheet[i] - vPos.xz;
-          o = max(o, exp(-dot(d, d) * 5.0));
-        }
-        return 1.0 - 0.4 * uSheetOn * o;
-      }
+      ${COMMON} ${PAPER} ${SHEET_SHADOW}
       void main() {
         vec2 fromLeft = vUv;
         #ifdef LEFT
@@ -147,6 +151,10 @@ export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE
 export function sheetMaterial(right: BakeSet, left: BakeSet, paperR: THREE.Texture, paperL: THREE.Texture, blank: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
+    // Marks where it is, so the ribbon on the page below never shows through.
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilZPass: THREE.ReplaceStencilOp,
     uniforms: {
       ...light,
       ...bakeUniforms('pageR', right),
@@ -208,6 +216,102 @@ export function sheetMaterial(right: BakeSet, left: BakeSet, paperR: THREE.Textu
   });
 }
 
+const UNDER_SHEET = { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc };
+
+/** Silk marker: takes the page's own baked light where it lies on paper, and is lit analytically beyond. */
+export function ribbonMaterial(name: 'pageL' | 'pageR', set: BakeSet, length: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    uniforms: { ...light, ...bakeUniforms(name, set), uLength: { value: length }, uFade: { value: 1 } },
+    ...UNDER_SHEET,
+    polygonOffset: true,
+    polygonOffsetFactor: 0,
+    polygonOffsetUnits: -150,
+    vertexShader: /* glsl */ `
+      attribute vec3 aPage; attribute vec2 aCloth;
+      varying vec3 vPos, vN, vPage; varying vec2 vCloth;
+      void main() { vPos = position; vN = normal; vPage = aPage; vCloth = aCloth; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vPos, vN, vPage; varying vec2 vCloth;
+      uniform float uLength, uFade;
+      ${COMMON} ${SHEET_SHADOW}
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p) {
+        vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y);
+      }
+      // How much of a light at q still reaches a point in the lee of the book.
+      float clear(vec3 q) {
+        if (vPos.y > -1.40) return 1.0;
+        float t = (-1.40 - vPos.y) / (q.y - vPos.y);
+        vec3 over = mix(vPos, q, t);
+        return mix(1.0, smoothstep(-0.10, 0.10, over.z - 0.62), 1.0 - smoothstep(1.95, 2.1, abs(over.x)));
+      }
+      void main() {
+        float along = vCloth.y, left = uLength - along;
+        // frayed, slanting end
+        float cut = left - 0.030 * (vCloth.x + 1.0) - 0.022 * noise(vec2(vCloth.x * 26.0, 3.0));
+        if (cut < 0.0) discard;
+        float edge = 1.0 - abs(vCloth.x);
+        if (edge < 0.05 * noise(vec2(along * 60.0, vCloth.x > 0.0 ? 1.0 : 9.0))) discard;
+
+        vec3 n = normalize(vN);
+        if (n.z < -0.05 || (abs(n.z) <= 0.05 && n.y > 0.0)) n = -n;
+        // grosgrain: fine ribs across the width, softened where they would alias
+        float rib = along * 150.0;
+        float keep = 1.0 - smoothstep(0.25, 0.7, fwidth(rib));
+        float weave = mix(0.5, 0.5 + 0.5 * sin(rib * 6.2832), keep);
+        float worn = noise(vec2(vCloth.x * 1.6, along * 5.0)) * 0.65 + noise(vec2(vCloth.x * 9.0, along * 26.0)) * 0.35;
+        vec3 silk = mix(vec3(0.112, 0.013, 0.013), vec3(0.205, 0.046, 0.034), smoothstep(0.35, 0.85, worn));
+        silk = mix(silk, vec3(0.29, 0.125, 0.080), 0.60 * (1.0 - smoothstep(0.02, 0.16, edge)) * worn);
+        silk *= (0.78 + 0.34 * weave) * (0.80 + 0.20 * smoothstep(0.0, 0.25, edge));
+
+        vec3 d = C - vPos;
+        float r2 = dot(d, d);
+        vec3 toC = d / sqrt(r2);
+        vec3 k = vec3(${bakeInfo.candle.join(',')});
+        float lee = clear(C);
+        float skyLee = clear(vec3(2.55, 5.2, 1.9));
+        float low = 1.0 - 0.35 * smoothstep(-1.75, -1.48, vPos.y) * step(vPos.y, 0.0) * (1.0 - smoothstep(0.1, 0.6, vPos.z));
+        vec3 off = k * (max(dot(n, toC), 0.0) * lee + 0.035) / r2 * uCandle
+          + vec3(${bakeInfo.ambient.join(',')}) * uAmbient * (0.55 + 0.45 * n.z) * low
+          + vec3(${bakeInfo.sky.join(',')}) * uSky * (0.18 + 0.72 * skyLee) * low;
+        vec3 on = (bakedAmbient(vPage.xy) + bakedDay(vPage.xy)) * sheetOcclusion() + bakedCandle(vPage.xy) * sheetShadow();
+        vec3 l = mix(off, on, smoothstep(0.0, 1.0, vPage.z)) / 0.8;
+        // Silk's soft shine, strongest where it bends towards the flame.
+        vec3 eye = normalize(vec3(0.0, -6.0, 6.5) - vPos);
+        float shine = pow(max(dot(n, normalize(toC + eye)), 0.0), 14.0) * (0.4 + 0.6 * weave);
+        vec3 c = l * silk + l * vec3(0.10, 0.035, 0.028) * shine;
+        gl_FragColor = vec4(c, uFade);
+        ${OUTPUT}
+      }`,
+  });
+}
+
+/** The soft shade a ribbon casts on whatever it lies against. */
+export function ribbonShadowMaterial(length: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    ...UNDER_SHEET,
+    polygonOffset: true,
+    polygonOffsetFactor: 0,
+    polygonOffsetUnits: -75,
+    uniforms: { uLength: { value: length }, uFade: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec2 aCloth; varying vec2 vCloth;
+      void main() { vCloth = aCloth; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vCloth; uniform float uLength, uFade;
+      void main() {
+        float a = (1.0 - smoothstep(0.35, 1.0, abs(vCloth.x))) * smoothstep(0.0, 0.07, uLength - vCloth.y);
+        gl_FragColor = vec4(0.012, 0.006, 0.003, 0.5 * a * uFade);
+      }`,
+  });
+}
+
 export function skyMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -235,7 +339,7 @@ export function skyMaterial() {
       }
       float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.1) * 0.27 + noise(p * 4.3) * 0.15 + noise(p * 8.7) * 0.08; }
       void main() {
-        vec2 p = vUv;
+        vec2 p = (vUv - vec2(0.07, 0.0)) * vec2(1.16, 2.0);
         float y = p.y;
         vec3 c = mix(uHorizon, uZenith, pow(ramp(0.12, 1.05, y), 0.65));
         // cloud, lit from below when the sun is low

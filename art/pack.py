@@ -24,6 +24,10 @@ def fit(a, shape):
     return np.ascontiguousarray(np.stack([np.asarray(Image.fromarray(a[..., i]).resize(shape[::-1], Image.BOX)) for i in range(3)], -1))
 
 
+def grow(a, shape):
+    return np.stack([np.asarray(Image.fromarray(np.ascontiguousarray(a[..., i])).resize(shape[::-1], Image.BICUBIC)) for i in range(3)], -1).clip(0)
+
+
 def denoise(n, p):
     # The guides keep stone grain and leather cracks sharp while the lighting is smoothed.
     c = np.clip(load(n, p), 0, 50)
@@ -32,17 +36,19 @@ def denoise(n, p):
 
 
 scales, raw = {}, {}
-for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves", "ribbon", "window", "bars", "pageL", "pageR"):
+for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves", "window", "bars", "pageL", "pageR"):
     scales[n] = []
     for p in ("amb", "A", "B", "sky", "sun"):
         a = np.clip(denoise(n, p), 0, None)
+        if p == "B":
+            # Baked at half size; borrow the fine detail of A, lit from almost the same place.
+            A = raw[n, "A"]
+            soft = grow(fit(A, a.shape[:2]), A.shape[:2])
+            a = grow(a, A.shape[:2]) * np.clip((A + 1e-4) / (soft + 1e-4), 0.35, 2.5)
         raw[n, p] = a
         s = float(max(np.percentile(a, 99.9), 1e-4))
-        if n == "wall" and p == "A":  # the wall sits behind the focal plane
-            for ax in (0, 1):
-                a = sum(np.roll(a, i, ax) * w for i, w in zip(range(-3, 4), (0.06, 0.12, 0.19, 0.26, 0.19, 0.12, 0.06)))
         im = Image.fromarray((np.sqrt(np.clip(a / s, 0, 1)) * 255 + 0.5).astype("u1"))
-        im.save(f"{out}/{n}_{p}.webp", quality=93 if n.startswith("page") or (n in ("block", "boards", "cover") and p == "A") else 84 if p == "A" else 76, method=6)
+        im.save(f"{out}/{n}_{p}.webp", quality=93 if n.startswith("page") or (n in ("block", "boards", "cover", "wall", "table") and p == "A") else 84 if p == "A" else 76, method=6)
         scales[n].append(round(s, 5))
 
 # Calibrate the turning sheet's analytic light against the right-hand page.

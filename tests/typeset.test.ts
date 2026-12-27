@@ -4,6 +4,7 @@ import { storedPassage } from '../src/content/passage';
 import { parseReference } from '../src/content/reference';
 import { FONT, loadSettings, saveSettings } from '../src/settings';
 import { PAGE, pageOfWord, typeset } from '../src/typeset';
+import { crossing, HALF } from '../src/scene/ribbon';
 
 const genesis = JSON.parse(readFileSync(new URL('../public/content/kjv/genesis.json', import.meta.url), 'utf8'));
 const measure = (t: string, font: string) => t.length * Number(/([\d.]+)px/.exec(font)![1]) * 0.42;
@@ -49,5 +50,24 @@ describe('settings', () => {
     expect(loadSettings(store).fontSize).toBe(FONT.fallback);
     m.set('settings', '{"fontSize":9000}');
     expect(loadSettings(store).fontSize).toBe(FONT.fallback);
+  });
+});
+
+describe('ribbon marker', () => {
+  it('crosses the final page without covering its words', () => {
+    const inner = PAGE.inner / 500;
+    for (let end = 0.15; end <= 0.93; end += 0.02) {
+      const text = 1.4 - 2.8 * end; // lowest line, in page units up from the middle
+      const path = crossing(end);
+      path.slice(1).forEach((p, i) => {
+        // the ribbon's upper edge
+        const d = p.clone().sub(path[i]).normalize();
+        const edge = { x: p.x - d.y * HALF, y: p.y + d.x * HALF };
+        if (edge.x > inner) expect(edge.y, `end ${end.toFixed(2)} at ${edge.x.toFixed(2)}`).toBeLessThan(text);
+      });
+      expect(path[0].y).toBeGreaterThan(1.4);
+      expect(path.at(-1)!.y).toBeCloseTo(-1.4);
+      expect(path.at(-1)!.x).toBeGreaterThan(0.5);
+    }
   });
 });

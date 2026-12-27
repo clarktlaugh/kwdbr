@@ -428,13 +428,6 @@ def plain(name, col, rough=0.9):
     return Mat(name).set(Base_Color=(*col, 1), Roughness=rough).m
 
 
-def silk():
-    m = Mat("silk").set(Roughness=0.5, Sheen_Weight=0.5)
-    m.link(m.ramp(m.noise(4, 5), [(0.3, (0.075, 0.010, 0.008)), (0.7, (0.21, 0.030, 0.020))]), "Base Color")
-    m.bump(m.noise(1, 2, stretch=(60, 2, 2)), 0.25, 0.01)
-    return m.m
-
-
 # ---------------------------------------------------------------- objects
 TABLE_X, TABLE_BACK, TABLE_FRONT = 11.0, 4.5, -2.45
 
@@ -489,7 +482,9 @@ def wall(q=1.0):
     rnd = np.modf(np.abs(np.sin(row * 91.7 + col * 37.3) * 951.3))[0]
     d = prof * (0.17 + 0.12 * rnd) + prof * 0.30 * fbm(x * 1.3 + rnd * 9, z * 1.3, 7, 66) + 0.04 * fbm(x * 7, z * 7, 3, 71)
     # Sink the masonry behind the surround, then cut the opening.
-    ob = grid("wall", np.stack([x, TABLE_BACK + 0.25 - d * (1 - 0.8 * in_window(x, z, 0.30)), z], -1))
+    # Most of the texture goes to the part in view.
+    U = np.stack([np.interp(x, (-WALL_X, -7.2, 7.2, WALL_X), (0, 0.05, 0.95, 1)), np.interp(z, (-0.6, -0.1, 3.8, WALL_Z), (0, 0.02, 0.58, 1))], -1)
+    ob = grid("wall", np.stack([x, TABLE_BACK + 0.25 - d * (1 - 0.8 * in_window(x, z, 0.30)), z], -1), U)
     import bmesh
     bm = bmesh.new()
     bm.from_mesh(ob.data)
@@ -500,8 +495,8 @@ def wall(q=1.0):
     return ob
 
 
-# ---- the window: a round-headed opening with a splayed stone surround
-WIN_X, WIN_HALF, WIN_SILL, WIN_SPRING = 2.55, 1.0, 0.78, 2.05
+# ---- the window: a tall round-headed opening with a splayed stone surround; its head is above the desk view
+WIN_X, WIN_HALF, WIN_SILL, WIN_SPRING = 2.55, 1.15, 0.62, 4.0
 WIN_TOP = WIN_SPRING + WIN_HALF
 WALL_FACE = TABLE_BACK - 0.02
 GLASS_Y = TABLE_BACK + 0.85
@@ -517,7 +512,7 @@ def window(q=1.0):
     H, side = WIN_HALF, WIN_SPRING - WIN_SILL
     segs = [2 * H, side, math.pi * H, side]
     total = sum(segs)
-    nu, nv = int(900 * q) + 60, int(150 * q) + 16
+    nu, nv = int(1400 * q) + 60, int(150 * q) + 16
     u = np.linspace(0, total, nu)
     px, pz, ox, oz = (np.zeros(nu) for _ in range(4))
     a, b, c = segs[0], segs[0] + segs[1], segs[0] + segs[1] + segs[2]
@@ -543,7 +538,7 @@ def window(q=1.0):
     _, DEP = np.meshgrid(u, dep)
     _, V = np.meshgrid(u, v)
     # separate dressed blocks, chipped along their joints
-    n = 15
+    n = 23
     f = UU / total * n + 0.12 * np.sin(np.floor(UU / total * n) * 7.7)
     j = np.abs(f - np.round(f)) * total / n
     rough = 0.05 * fbm(UU * 2.2, V * 2.2, 6, 141) + 0.022 * fbm(UU * 8, V * 8, 4, 143)
@@ -562,7 +557,7 @@ def bars():
     depth = 0.38
     inset = 0.17 * (depth + 0.03) / 0.83  # how far the splay has closed in by there
     y0, sill, R = WALL_FACE + depth, WIN_SILL + inset, WIN_HALF - inset
-    n, nz, nt = 4, 220, 48
+    n, nz, nt = 4, 420, 48
     out = []
     for i in range(n):
         dx = (i - (n - 1) / 2) * 2 * R / n
@@ -808,23 +803,6 @@ def book(lod=1.0):
     obs["cover"] = join("cover", parts)
     smart_uv(obs["cover"])
 
-    # ribbon from the gutter, over the front edge and across the stone
-    pts = np.array([(0.0, -1.30, 0.215), (0.005, -1.42, 0.20), (0.01, -1.50, 0.13), (0.02, -1.58, 0.060), (0.05, -1.70, 0.018), (0.13, -1.95, 0.012),
-                    (0.19, -2.10, 0.020), (0.21, -2.32, 0.020), (0.215, -2.49, -0.06), (0.22, -2.53, -0.35), (0.20, -2.54, -0.62)])
-    t = np.linspace(0, 1, len(pts))
-    tt = np.linspace(0, 1, 90)
-    k = np.array([np.interp(tt, t, pts[:, i]) for i in range(3)])
-    ker = np.hanning(11); ker /= ker.sum()
-    k = np.array([np.convolve(np.pad(c, 5, mode="edge"), ker, "valid") for c in k])
-    d = np.gradient(k, axis=1)
-    nrm = np.stack([-d[1], d[0]]) / np.hypot(d[0], d[1])
-    nrm = np.where(tt > 0.72, np.array([[1.0], [0.0]]), nrm)
-    w = np.linspace(-0.062, 0.062, 7)
-    T, Wg = np.meshgrid(np.arange(90), w)
-    notch = (T > 86) * 0.0
-    P = np.stack([k[0][T] + nrm[0][T] * Wg, k[1][T] + nrm[1][T] * Wg, k[2][T] + 0.007 * np.sin(Wg * 30 + T * 0.1) + notch], -1)
-    obs["ribbon"] = grid("ribbon", P)
-    obs["ribbon"].data.materials.append(silk())
     return obs
 
 
@@ -856,7 +834,7 @@ def lights():
     from mathutils import Vector
     # Daylight, baked neutral; the app colours it by the hour.
     l = bpy.data.lights.new("sky", "AREA")
-    l.shape, l.size, l.size_y, l.energy, l.color = "RECTANGLE", 2 * WIN_HALF, WIN_TOP - WIN_SILL, 300, (1, 1, 1)
+    l.shape, l.size, l.size_y, l.energy, l.color = "RECTANGLE", 2 * WIN_HALF, WIN_TOP - WIN_SILL, 690, (1, 1, 1)
     o = bpy.data.objects.new("sky", l)
     o.location = (WIN_X, GLASS_Y - 0.08, (WIN_SILL + WIN_TOP) / 2)
     o.rotation_euler = Vector((0, -1, -0.12)).to_track_quat("-Z", "Y").to_euler()
@@ -912,10 +890,10 @@ def use(ls, which):
 
 
 # ---------------------------------------------------------------- bake
-SIZES = {"window": (2048, 512), "bars": (1024, 512), "table": (3584, 1500), "wall": (2048, 720), "candle": (1024, 1024), "dish": (1024, 512), "cover": (1024, 1024), "block": (2048, 2048),
-         "ribbon": (1024, 128), "pageL": (1024, 1434), "pageR": (1024, 1434), "boards": (2048, 1400), "leaves": (2048, 1400)}
+SIZES = {"window": (3072, 512), "bars": (1024, 512), "table": (3584, 1500), "wall": (4096, 2048), "candle": (1024, 1024), "dish": (1024, 512), "cover": (1024, 1024), "block": (2048, 2048),
+         "pageL": (1024, 1434), "pageR": (1024, 1434), "boards": (2048, 1400), "leaves": (2048, 1400)}
 # Low counts: pack.py denoises, guided by the albedo and normal bakes.
-SPP = {"window": 24, "bars": 40, "table": 12, "wall": 14, "candle": 40, "dish": 48, "cover": 32, "block": 16, "ribbon": 32, "pageL": 24, "pageR": 24, "boards": 14, "leaves": 10}
+SPP = {"window": 24, "bars": 40, "table": 12, "wall": 10, "candle": 40, "dish": 48, "cover": 32, "block": 16, "pageL": 24, "pageR": 24, "boards": 14, "leaves": 10}
 
 
 def bake(outdir, scale, names, passes=("amb", "A", "B", "sky", "sun", "albedo", "normal")):
