@@ -27,6 +27,9 @@ let request = 0;
 const canvas = $<HTMLCanvasElement>('scene');
 const desk = new Desk(canvas);
 const textures = new PageTextures(desk.renderer);
+/** One page at a time, the text is set to fill the screen; until you lean in, the book lies open at an ordinary spread. */
+const lying = new PageTextures(desk.renderer);
+let lyingAt = 0;
 if (import.meta.env.DEV) Object.assign(window, { desk, beginTurn: (d: 1 | -1) => beginTurn(d) });
 
 // ------------------------------------------------------------------ typesetting
@@ -39,28 +42,34 @@ const measure = (text: string, font: string) => {
 function layout(): void {
   if (!passage) return;
   const unit = desk.pxPerUnit;
-  pages = typeset(passage, Math.min(110, settings.fontSize / unit), measure, desk.single);
+  pages = typeset(passage, Math.min(110, settings.fontSize / unit), measure, desk.single ? desk.frame : undefined);
   textures.reset(pages, unit);
+  if (desk.single) {
+    const spreads = typeset(passage, 44, measure);
+    lying.reset(spreads, unit);
+    lyingAt = pageOfWord(spreads, word);
+    lyingAt -= lyingAt % 2;
+  }
   page = pageOfWord(pages, word);
   if (!desk.single) page -= page % 2;
   show(true);
 }
 
-/** The page on the left of the open book. One at a time, the page being read is always on the right. */
-const spread = () => (desk.single ? page - 1 : page);
 
 /** Opens the book at two pages. The ribbon lies on the right-hand side of the spread where the reading ends. */
-function open(left: number, right: number, glide = false, fade = false): void {
+function open(left: number, right: number, glide = false): void {
   const last = pages.length - 1;
-  const marked = desk.single ? last : last - (last % 2) + 1;
-  desk.setPages(textures.get(left), textures.get(right), { open: right === marked, end: pages[last].end, under: Math.max(0, (marked - right) / (desk.single ? 1 : 2)) }, glide, fade);
+  const marked = last - (last % 2) + 1;
+  desk.setPages(textures.get(left), textures.get(right), { open: right === marked, end: pages[last].end, under: Math.max(0, (marked - right) / 2) }, glide);
 }
 
 function show(glide = false, fade = false): void {
-  const s = spread();
-  open(s, s + 1, glide, fade);
+  if (desk.single) {
+    const right = document.body.classList.contains('reading') ? textures.get(page) : lying.get(lyingAt + 1);
+    desk.setPages(lying.get(lyingAt), right, null, false, fade);
+  } else open(page, page + 1, glide);
   controls();
-  setTimeout(() => !busy && textures.settle(s), 60);
+  setTimeout(() => !busy && textures.settle(page), 60);
 }
 
 const lastStart = () => (desk.single ? pages.length - 1 : pages.length - 1 - ((pages.length - 1) % 2));
@@ -92,7 +101,7 @@ function beginTurn(dir: 1 | -1): Turn | null {
   if (busy) return null;
   const target = pageBeyond(dir);
   if (target === null) return null;
-  const s = spread();
+  const s = page;
   busy = true;
   if (dir > 0) {
     desk.lift(textures.get(s + 1), textures.get(s + 2), 0);
@@ -216,7 +225,9 @@ function renderPlan(): void {
 // ------------------------------------------------------------------ zoom
 function zoomTo(z: 0 | 1): void {
   desk.zoomTarget = z;
+  const changed = document.body.classList.contains('reading') !== (z === 1);
   document.body.classList.toggle('reading', z === 1);
+  if (changed && desk.single && pages.length) show(false, true);
   $('bar').inert = z === 0;
 }
 

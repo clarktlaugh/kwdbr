@@ -2,12 +2,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { daylightAt } from './daylight';
 import { bakedMaterial, CANDLE, flameMaterial, glowMaterial, light, pageMaterial, PASSES, sheetMaterial, skyMaterial, type BakeSet } from './materials';
-import { restAngle } from './pageCurve';
+import { restAngle, traceRow } from './pageCurve';
+import { PAGE, type Frame } from '../typeset';
 import { Ribbon, type Marker } from './ribbon';
 import { restingPage, Sheet } from './sheet';
 
 const FOV = 33;
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+/** The part of the right-hand page with no edge or fold in it, in page units. */
+const CLEAR = { x: 205, y: 50, w: 690, h: 1300 };
+/** The resting right-hand page from spine to edge, as x and height at each 1/200 of its width. */
+const RISE = new Float32Array(201 * 2);
+traceRow((s) => restAngle('R', s), 200, RISE);
 const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -124,7 +130,7 @@ export class Desk {
     addEventListener('pointermove', (e) => this.pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1));
     new ResizeObserver(() => this.resize()).observe(this.canvas);
     this.resize();
-    this.renderer.setAnimationLoop((t) => this.frame(t));
+    this.renderer.setAnimationLoop((t) => this.draw(t));
   }
 
   /** Two pages when the window is wide enough to read both. */
@@ -132,19 +138,44 @@ export class Desk {
     return this.canvas.clientWidth / this.canvas.clientHeight < 1.05;
   }
 
+  /**
+   * One page at a time, the paper fills the window: the part that shows, in page units.
+   * It keeps to the flat of the leaf, away from the spine and the torn edges.
+   */
+  private get crop(): { x: number; y: number; w: number; h: number; perPx: number } {
+    const { clientWidth: W, clientHeight: H } = this.canvas;
+    const perPx = Math.min(CLEAR.w / W, CLEAR.h / H);
+    const w = W * perPx;
+    const h = H * perPx;
+    return { x: CLEAR.x + (CLEAR.w - w), y: CLEAR.y + (CLEAR.h - h) / 2, w, h, perPx };
+  }
+
+  /** Where the words go on that part: clear of the sides and of the toolbar. */
+  get frame(): Frame {
+    const { x, y, w, h, perPx } = this.crop;
+    const side = Math.max(22, (this.canvas.clientWidth - 620) / 2) * perPx;
+    return { left: x + side, right: x + w - side, top: y + 62 * perPx, bottom: y + h - 78 * perPx };
+  }
+
   private readingPose(): Pose {
+    if (this.single) {
+      const { x, y, w, h } = this.crop;
+      const i = 2 * Math.round((x + w / 2) / 5);
+      const at = new THREE.Vector3(RISE[i], RISE[i + 1], (y + h / 2 - PAGE.h / 2) / 500);
+      // Looking straight down; the hair's breadth keeps "up" defined.
+      return { pos: at.clone().add(new THREE.Vector3(0, h / 500 / (2 * TAN), 0.001)), at, fov: FOV };
+    }
     const aspect = this.camera.aspect;
-    const w = this.single ? 2.0 : 4.12;
-    const h = this.single ? 3.0 : 3.12;
+    const w = 4.12;
+    const h = 3.12;
     // Keep the foot of the page clear of the toolbar.
     const barShare = 64 / this.canvas.clientHeight;
     const d = Math.max(h / (1 - barShare) / (2 * TAN), w / (2 * TAN * aspect));
     const visible = 2 * TAN * d;
     const y = -(visible * barShare) / 2;
-    const x = this.single ? 0.96 : 0; // one at a time, every page is shown on the right
     const tilt = 0.10;
     const top = 0.6;
-    return { pos: new THREE.Vector3(x, top + d * Math.cos(tilt), -y + d * Math.sin(tilt)), at: new THREE.Vector3(x, top, -y), fov: FOV };
+    return { pos: new THREE.Vector3(0, top + d * Math.cos(tilt), -y + d * Math.sin(tilt)), at: new THREE.Vector3(0, top, -y), fov: FOV };
   }
 
   private deskPose(): Pose {
@@ -163,6 +194,7 @@ export class Desk {
 
   /** CSS pixels per page unit (1/1000 of the page width) at reading distance. */
   get pxPerUnit(): number {
+    if (this.single) return 1 / this.crop.perPx;
     const p = this.readingPose();
     const d = p.pos.distanceTo(p.at);
     return this.canvas.clientHeight / (2 * TAN * d) / 500;
@@ -196,8 +228,9 @@ export class Desk {
 
   // ------------------------------------------------------------- pages
   /** glide: the text was reset, rather than a leaf turned. fade: the words change in place. */
-  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker, glide: boolean, fade = false): void {
-    this.ribbon.set(marker, glide || fade);
+  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker | null, glide: boolean, fade = false): void {
+    this.ribbon.object.visible = marker !== null;
+    if (marker) this.ribbon.set(marker, glide);
     this.shown = fade && !reduced.matches ? 0 : 1;
     for (const { uniforms: u } of [this.pageL, this.pageR]) {
       u.tBefore.value = u.tText.value;
@@ -225,7 +258,7 @@ export class Desk {
   }
 
   // ------------------------------------------------------------- frame
-  private frame(now: number): void {
+  private draw(now: number): void {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.time += dt;
