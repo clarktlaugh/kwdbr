@@ -84,6 +84,11 @@ dialog a { color: var(--flame); }
   #corner { left: 0; right: 0; justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }
+@media (max-width: 385px) {
+  #bar { gap: 0; padding: 0 2px; }
+  #bar button { min-width: 34px; padding: 0 4px; }
+  #bar select { max-width: 74px; padding-left: 4px; }
+}
 
 /* Phones are for reading upright. */
 #upright {

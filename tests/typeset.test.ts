@@ -29,12 +29,15 @@ describe('typesetting', () => {
       expect(got).toBe(want);
     }
   });
-  it('sets every page as a right-hand page when shown one at a time', () => {
-    const pages = typeset(passage(1), 44, measure, true);
+  it('keeps every page inside its frame when shown one at a time', () => {
+    const frame = { left: 350, right: 900, top: 150, bottom: 1220 };
+    const pages = typeset(passage(1), 32, measure, frame);
     expect(pages.length).toBeGreaterThan(2);
-    // The last glyph is the folio, centred in the text block, so it gives the margins away.
-    const centres = pages.map((p, i) => p.glyphs.at(-1)!.x + measure(String(i + 1), p.glyphs.at(-1)!.font) / 2);
-    for (const c of centres) expect(c).toBeCloseTo((PAGE.inner + PAGE.w - PAGE.outer) / 2);
+    for (const g of pages.flatMap((p) => p.glyphs)) {
+      expect(g.x).toBeGreaterThanOrEqual(frame.left - 0.01);
+      expect(g.x + measure(g.text, g.font)).toBeLessThanOrEqual(frame.right + 1);
+      expect(g.y).toBeLessThanOrEqual(frame.bottom + 1);
+    }
   });
 
   it('keeps the place when the size changes', () => {

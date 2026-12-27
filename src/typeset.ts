@@ -24,6 +24,9 @@ export interface Page {
   end: number;
 }
 
+/** Where the words go on a page that fills the screen by itself, in page units from its top left corner. */
+export interface Frame { left: number; right: number; top: number; bottom: number }
+
 export type Measure = (text: string, font: string) => number;
 
 interface Word {
@@ -32,12 +35,14 @@ interface Word {
   index: number;
 }
 
-/** oneSided: every page is a right-hand page, for screens that show one at a time. */
-export function typeset(p: Passage, size: number, measure: Measure, oneSided = false): Page[] {
-  const isLeft = (i: number) => !oneSided && i % 2 === 0; // page 1 is a left-hand page
-  const width = PAGE.w - PAGE.inner - PAGE.outer;
+/** With a frame, every page is set inside it; without, as the left and right pages of an open book. */
+export function typeset(p: Passage, size: number, measure: Measure, frame?: Frame): Page[] {
+  const isLeft = (i: number) => i % 2 === 0; // page 1 is a left-hand page
+  const margin = (i: number) => (frame ? frame.left : isLeft(i) ? PAGE.outer : PAGE.inner);
+  const width = frame ? frame.right - frame.left : PAGE.w - PAGE.inner - PAGE.outer;
+  const top = frame ? frame.top : PAGE.top;
   const lh = size * 1.34;
-  const bottom = PAGE.h - PAGE.bottom;
+  const bottom = frame ? frame.bottom : PAGE.h - PAGE.bottom;
   const roman = `500 ${size}px ${BODY}`;
   const italic = `italic 500 ${size}px ${BODY}`;
   const numeral = `600 ${size * 0.62}px ${BODY}`;
@@ -47,12 +52,12 @@ export function typeset(p: Passage, size: number, measure: Measure, oneSided = f
   let page!: Page;
   let y = 0;
   let count = 0;
-  const left = () => (isLeft(pages.length - 1) ? PAGE.outer : PAGE.inner);
+  const left = () => margin(pages.length - 1);
 
   const newPage = () => {
     page = { glyphs: [], firstWord: count, end: 0 };
     pages.push(page);
-    y = PAGE.top;
+    y = top;
   };
   const centred = (text: string, font: string, color: string, baseline: number) =>
     page.glyphs.push({ text, font, color, y: baseline, x: left() + (width - measure(text, font)) / 2 });
@@ -141,7 +146,7 @@ export function typeset(p: Passage, size: number, measure: Measure, oneSided = f
     if (para.kind === 'chapter') {
       const h = Math.max(38, size * 1.15);
       if (y + h * 1.6 + lh * 3 > bottom) newPage();
-      if (y > PAGE.top + 130) y += h * 0.5;
+      if (y > top + 130) y += h * 0.5;
       centred(`Chapter ${para.n}`, `${h}px ${DISPLAY}`, RUBRIC, y + h * 0.8);
       y += h * 1.5;
       opening = true;
@@ -187,13 +192,14 @@ export function typeset(p: Passage, size: number, measure: Measure, oneSided = f
 
   for (const pg of pages) pg.end = (Math.max(...pg.glyphs.map((s) => s.y)) + size * 0.3) / PAGE.h;
 
-  // Running heads and folios.
+  // Running heads and folios; alone on a screen, the toolbar gives the page instead.
   pages.forEach((pg, i) => {
-    const x0 = isLeft(i) ? PAGE.outer : PAGE.inner;
+    const x0 = margin(i);
     const mid = (text: string, font: string) => x0 + (width - measure(text, font)) / 2;
     const head = `30px ${DISPLAY}`;
-    const text = isLeft(i) ? p.reference : `${p.reference} · ${VERSIONS[p.version].short}`;
-    if (i > 0) pg.glyphs.push({ text, font: head, color: '#5a3a22', x: mid(text, head), y: 88 });
+    const text = isLeft(i) && !frame ? p.reference : `${p.reference} · ${VERSIONS[p.version].short}`;
+    if (i > 0) pg.glyphs.push({ text, font: head, color: '#5a3a22', x: mid(text, head), y: top - 40 });
+    if (frame) return;
     const folio = `500 26px ${BODY}`;
     pg.glyphs.push({ text: String(i + 1), font: folio, color: '#5a3a22', x: mid(String(i + 1), folio), y: PAGE.h - 58 });
   });
