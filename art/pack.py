@@ -32,9 +32,9 @@ def denoise(n, p):
 
 
 scales, raw = {}, {}
-for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves", "ribbon", "pageL", "pageR"):
+for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves", "ribbon", "window", "pageL", "pageR"):
     scales[n] = []
-    for p in ("amb", "A", "B"):
+    for p in ("amb", "A", "B", "sky", "sun"):
         a = np.clip(denoise(n, p), 0, None)
         raw[n, p] = a
         s = float(max(np.percentile(a, 99.9), 1e-4))
@@ -42,7 +42,7 @@ for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves
             for ax in (0, 1):
                 a = sum(np.roll(a, i, ax) * w for i, w in zip(range(-3, 4), (0.06, 0.12, 0.19, 0.26, 0.19, 0.12, 0.06)))
         im = Image.fromarray((np.sqrt(np.clip(a / s, 0, 1)) * 255 + 0.5).astype("u1"))
-        im.save(f"{out}/{n}_{p}.webp", quality=95 if n.startswith("page") else 84, method=6)
+        im.save(f"{out}/{n}_{p}.webp", quality=93 if n.startswith("page") or (n in ("block", "boards", "cover") and p == "A") else 84 if p == "A" else 76, method=6)
         scales[n].append(round(s, 5))
 
 # Calibrate the turning sheet's analytic light against the right-hand page.
@@ -118,6 +118,7 @@ parchment(3).save(f"{out}/paperL.webp", quality=84, method=6)
 parchment(8).save(f"{out}/paperR.webp", quality=84, method=6)
 
 shutil.copy(f"{src}/desk.glb", f"{out}/desk.glb")
-json.dump({"scale": scales, "candle": [round(c, 4) for c in candle], "ambient": [round(c, 5) for c in amb]}, open(info, "w"), indent=2)
+day = {p: [round(float(raw["pageR", p][..., i].mean()), 4) for i in range(3)] for p in ("sky", "sun")}
+json.dump({"scale": scales, **day, "candle": [round(c, 4) for c in candle], "ambient": [round(c, 5) for c in amb]}, open(info, "w"), indent=2)
 print(json.load(open(info)))
 print(sum(os.path.getsize(f"{out}/{f}") for f in os.listdir(out)) / 1e6, "MB")

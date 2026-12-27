@@ -343,9 +343,19 @@ addEventListener('resize', () => {
 });
 
 // ------------------------------------------------------------------ start
-/** ?date=2027-03-05 previews the reading for another day. */
-const pretend = new URLSearchParams(location.search).get('date');
-const now = () => (pretend && /^\d{4}-\d{2}-\d{2}$/.test(pretend) ? pretend : localDate(new Date()));
+/** ?date=2027-03-05 previews the reading for another day, and ?time=17:30 the window at another hour. */
+const query = new URLSearchParams(location.search);
+const pretend = /^\d{4}-\d{2}-\d{2}$/.exec(query.get('date') ?? '')?.[0];
+const hour = /^\d{1,2}:\d{2}$/.exec(query.get('time') ?? '')?.[0];
+const now = () => pretend ?? localDate(new Date());
+if (pretend || hour) {
+  desk.clock = () => {
+    const real = new Date();
+    const [y, m, d] = now().split('-').map(Number);
+    const [h, min] = hour?.split(':').map(Number) ?? [real.getHours(), real.getMinutes()];
+    return new Date(y, m - 1, d, h, min);
+  };
+}
 
 async function start(): Promise<void> {
   if (isNative) $('apps-link').remove();

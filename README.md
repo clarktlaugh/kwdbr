@@ -27,7 +27,7 @@ To add another book: `node scripts/import-kjv.mjs Exodus` for the KJV, and `node
 
 The Tanakh follows Hebrew verse numbering, so a few chapters break one verse earlier or later than in the others (Genesis 31:55 is 32:1).
 
-To preview another day: add `?date=2027-03-05` to the address.
+To preview another day: add `?date=2027-03-05` to the address. The window follows the reader's own clock; `?time=17:30` previews another hour.
 
 ## ESV setup
 

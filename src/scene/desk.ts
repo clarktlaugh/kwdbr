@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { bakedMaterial, CANDLE, flameMaterial, glowMaterial, light, pageMaterial, sheetMaterial, type BakeSet } from './materials';
+import { daylightAt } from './daylight';
+import { bakedMaterial, CANDLE, flameMaterial, glowMaterial, light, pageMaterial, PASSES, sheetMaterial, skyMaterial, type BakeSet } from './materials';
 import { restAngle } from './pageCurve';
 import { restingPage, Sheet } from './sheet';
 
@@ -25,6 +26,12 @@ export class Desk {
   private flame!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private glow!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private blank: THREE.Texture;
+  private readonly sky = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), skyMaterial());
+  private readonly bars = new THREE.MeshBasicMaterial({ color: 0x0a0807 });
+  private brightness = 0;
+  private hourChecked = 0;
+  /** The clock behind the window; replaced when previewing another hour. */
+  clock = () => new Date();
 
   /** 0 at the desk, 1 leaning over the page. */
   zoom = 0;
@@ -63,12 +70,12 @@ export class Desk {
   }
 
   private async bake(name: string, flipY = false): Promise<BakeSet> {
-    const [amb, A, B] = await Promise.all(['amb', 'A', 'B'].map((p) => this.texture(`${name}_${p}`, THREE.NoColorSpace, flipY)));
-    return { amb, A, B };
+    const all = await Promise.all(PASSES.map(async (p) => [p, await this.texture(`${name}_${p}`, THREE.NoColorSpace, flipY)] as const));
+    return Object.fromEntries(all) as BakeSet;
   }
 
   async load(): Promise<void> {
-    const names = ['table', 'wall', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves', 'ribbon'];
+    const names = ['table', 'wall', 'window', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves', 'ribbon'];
     // glTF flips V, so scenery textures stay unflipped; the pages are built here with V up.
     const [gltf, paperL, paperR, L, R, ...sets] = await Promise.all([
       new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}scene/desk.glb`),
@@ -83,7 +90,13 @@ export class Desk {
       o.material = bakedMaterial(n, sets[i]);
       if (n === 'ribbon') (o.material as THREE.Material).side = THREE.DoubleSide;
     });
+    (gltf.scene.getObjectByName('bars') as THREE.Mesh).material = this.bars;
     this.scene.add(gltf.scene);
+
+    // The view outside; art/scene.py puts the glass at x 2.55, from 0.78 to 3.05 high.
+    this.sky.position.set(2.55, 1.915, -5.36);
+    this.scene.add(this.sky);
+    this.setHour();
 
     this.pageL = pageMaterial('pageL', L, paperL, this.blank);
     this.pageR = pageMaterial('pageR', R, paperR, this.blank);
@@ -136,15 +149,15 @@ export class Desk {
 
   private deskPose(): Pose {
     const a = this.camera.aspect;
-    const wide = { pos: new THREE.Vector3(0, 4.7, 7.6), at: new THREE.Vector3(0, 0.62, -0.55), fov: FOV };
+    const wide = { pos: new THREE.Vector3(0, 4.75, 8.3), at: new THREE.Vector3(0, 1.14, -0.4), fov: FOV };
     if (a >= 1.5) return wide;
     // Narrow windows: rise, step back and centre on candle and book together.
     const k = THREE.MathUtils.clamp((1.5 - a) / 1.0, 0, 1);
     const fov = FOV + 13 * k;
-    const at = new THREE.Vector3(-0.42 * k, 0.62 - 0.4 * k, -0.55 + 0.75 * k);
-    const pitch = THREE.MathUtils.degToRad(27 + 21 * k);
+    const at = new THREE.Vector3(-0.42 * k, 1.14 - 0.64 * k, -0.4 + 0.45 * k);
+    const pitch = THREE.MathUtils.degToRad(22.5 + 17.8 * k);
     const half = 3.35 - 0.15 * k;
-    const d = Math.max(9.1, half / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * a) + 0.7);
+    const d = Math.max(9.5, half / (Math.tan(THREE.MathUtils.degToRad(fov / 2)) * a) + 0.7);
     return { pos: new THREE.Vector3(at.x, at.y + d * Math.sin(pitch), at.z + d * Math.cos(pitch)), at, fov };
   }
 
@@ -163,6 +176,23 @@ export class Desk {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Match the window, and the light it sheds, to the time of day. */
+  private setHour(): void {
+    const d = daylightAt(this.clock());
+    // Strengths balance the bakes against the candle: it leads at night, the window by day.
+    light.uSky.value.copy(d.sky).multiplyScalar(1.5);
+    light.uSun.value.copy(d.sun).multiplyScalar(4.5);
+    this.brightness = Math.min(1, d.sky.g + 0.3 * d.sun.r);
+    light.uAmbient.value = 0.8 + 0.35 * this.brightness;
+    const u = this.sky.material.uniforms;
+    u.uZenith.value.copy(d.zenith);
+    u.uHorizon.value.copy(d.horizon);
+    u.uAltitude.value = d.altitude;
+    u.uWest.value = Math.min(1, d.sun.r * 4 + (d.sun.r > 0 ? 0.2 : 0));
+    u.uNight.value = d.night;
+    this.bars.color.setRGB(0.006, 0.005, 0.0045).add(d.sky.clone().multiplyScalar(0.03));
   }
 
   // ------------------------------------------------------------- pages
@@ -212,6 +242,11 @@ export class Desk {
     }
 
     this.flicker();
+    if (now - this.hourChecked > 5000) {
+      this.hourChecked = now;
+      this.setHour();
+    }
+    this.sky.material.uniforms.uTime.value = this.time;
     const a = this.deskPose();
     const b = this.readingPose();
     const z = ease(THREE.MathUtils.clamp(this.zoom, 0, 1));
@@ -226,7 +261,7 @@ export class Desk {
     this.camera.lookAt(at);
     this.camera.updateProjectionMatrix();
     // Eyes adjust when you lean in to read.
-    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0, 2.1, z);
+    this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.0 - 0.22 * this.brightness, 2.1 - 0.95 * this.brightness, z);
 
     const yaw = Math.atan2(this.camera.position.x - this.flame.position.x, this.camera.position.z - this.flame.position.z);
     this.flame.rotation.y = yaw;
