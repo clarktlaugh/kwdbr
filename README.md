@@ -1,6 +1,6 @@
 # Daily Bible Reading
 
-An open Bible on a stone desk, lit by a candle and turned to the current reading. Lean in (scroll, pinch or click) to read; turn pages by dragging, clicking or with the arrow keys. It runs at [kwdbr.netlify.app](https://kwdbr.netlify.app) and as a Mac and Windows app built with Tauri.
+An open Bible on a stone desk, lit by a candle and turned to the current reading. Lean in (scroll, pinch or click) to read; turn pages by dragging, clicking or with the arrow keys. On a phone, swipe or tap and the next page appears in place. It runs at [kwdbr.netlify.app](https://kwdbr.netlify.app) and as a Mac and Windows app built with Tauri.
 
 ## The reading schedule
 

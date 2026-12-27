@@ -51,6 +51,6 @@ export class PageTextures {
         t.dispose();
         this.cache.delete(k);
       }
-    for (const k of [i + 2, i + 3, i - 1, i - 2]) this.get(k);
+    for (const k of [i + 1, i + 2, i + 3, i - 1, i - 2]) this.get(k);
   }
 }
