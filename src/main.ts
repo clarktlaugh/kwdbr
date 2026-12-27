@@ -43,21 +43,21 @@ function layout(): void {
   textures.reset(pages, unit);
   page = pageOfWord(pages, word);
   if (!desk.single) page -= page % 2;
-  show();
+  show(true);
 }
 
 const spread = () => page - (page % 2);
 
-/** Opens the book at two pages, with the ribbon marking where the week's reading ends. */
-function open(left: number, right: number): void {
+/** Opens the book at two pages. The ribbon lies on the right-hand side of the spread where the reading ends. */
+function open(left: number, right: number, glide = false): void {
   const last = pages.length - 1;
-  const at = last === left ? 'L' : last === right ? 'R' : 'tucked';
-  desk.setPages(textures.get(left), textures.get(right), { at, end: pages[last].end, under: Math.max(0, Math.ceil((last - right) / 2)) });
+  const marked = last - (last % 2) + 1;
+  desk.setPages(textures.get(left), textures.get(right), { open: right === marked, end: pages[last].end, under: Math.max(0, (marked - right) / 2) }, glide);
 }
 
-function show(): void {
+function show(glide = false): void {
   const s = spread();
-  open(s, s + 1);
+  open(s, s + 1, glide);
   desk.sideTarget = page % 2 ? 1 : -1;
   controls();
   setTimeout(() => !busy && textures.settle(s), 60);

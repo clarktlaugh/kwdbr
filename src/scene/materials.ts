@@ -219,11 +219,12 @@ export function sheetMaterial(right: BakeSet, left: BakeSet, paperR: THREE.Textu
 const UNDER_SHEET = { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc };
 
 /** Silk marker: takes the page's own baked light where it lies on paper, and is lit analytically beyond. */
-export function ribbonMaterial(name: 'pageL' | 'pageR', set: BakeSet, length: number): THREE.ShaderMaterial {
+export function ribbonMaterial(name: 'pageL' | 'pageR', set: BakeSet): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
+    // Drawn after the solid scene, so that a turning sheet has already marked its place.
     transparent: true,
-    uniforms: { ...light, ...bakeUniforms(name, set), uLength: { value: length }, uFade: { value: 1 } },
+    uniforms: { ...light, ...bakeUniforms(name, set), uLength: { value: 1 }, uDrawn: { value: 1 }, uTuck: { value: 0 } },
     ...UNDER_SHEET,
     polygonOffset: true,
     polygonOffsetFactor: 0,
@@ -234,7 +235,7 @@ export function ribbonMaterial(name: 'pageL' | 'pageR', set: BakeSet, length: nu
       void main() { vPos = position; vN = normal; vPage = aPage; vCloth = aCloth; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       varying vec3 vPos, vN, vPage; varying vec2 vCloth;
-      uniform float uLength, uFade;
+      uniform float uLength, uDrawn, uTuck;
       ${COMMON} ${SHEET_SHADOW}
       float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
@@ -250,6 +251,7 @@ export function ribbonMaterial(name: 'pageL' | 'pageR', set: BakeSet, length: nu
       }
       void main() {
         float along = vCloth.y, left = uLength - along;
+        if (vPage.z > 0.5 && 1.0 - vPage.y > uDrawn) discard;
         // frayed, slanting end
         float cut = left - 0.030 * (vCloth.x + 1.0) - 0.022 * noise(vec2(vCloth.x * 26.0, 3.0));
         if (cut < 0.0) discard;
@@ -283,14 +285,16 @@ export function ribbonMaterial(name: 'pageL' | 'pageR', set: BakeSet, length: nu
         vec3 eye = normalize(vec3(0.0, -6.0, 6.5) - vPos);
         float shine = pow(max(dot(n, normalize(toC + eye)), 0.0), 14.0) * (0.4 + 0.6 * weave);
         vec3 c = l * silk + l * vec3(0.10, 0.035, 0.028) * shine;
-        gl_FragColor = vec4(c, uFade);
+        // in the shade of the leaves it comes out between
+        c *= 1.0 - uTuck * 0.85 * (1.0 - smoothstep(0.035, 0.13, -1.40 - vPos.y));
+        gl_FragColor = vec4(c, 1.0);
         ${OUTPUT}
       }`,
   });
 }
 
 /** The soft shade a ribbon casts on whatever it lies against. */
-export function ribbonShadowMaterial(length: number): THREE.ShaderMaterial {
+export function ribbonShadowMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     transparent: true,
@@ -299,15 +303,18 @@ export function ribbonShadowMaterial(length: number): THREE.ShaderMaterial {
     polygonOffset: true,
     polygonOffsetFactor: 0,
     polygonOffsetUnits: -75,
-    uniforms: { uLength: { value: length }, uFade: { value: 1 } },
+    uniforms: { uLength: { value: 1 }, uDrawn: { value: 1 } },
     vertexShader: /* glsl */ `
-      attribute vec2 aCloth; varying vec2 vCloth;
-      void main() { vCloth = aCloth; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      attribute vec3 aPage; attribute vec2 aCloth; varying vec2 vCloth; varying vec3 vPage;
+      void main() { vCloth = aCloth; vPage = aPage; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      varying vec2 vCloth; uniform float uLength, uFade;
+      varying vec2 vCloth; varying vec3 vPage; uniform float uLength, uDrawn;
       void main() {
-        float a = (1.0 - smoothstep(0.35, 1.0, abs(vCloth.x))) * smoothstep(0.0, 0.07, uLength - vCloth.y);
-        gl_FragColor = vec4(0.012, 0.006, 0.003, 0.5 * a * uFade);
+        if (vPage.y > 0.01 && 1.0 - vPage.y > uDrawn) discard;
+        // softer and fainter the higher the ribbon hangs
+        float far = smoothstep(0.0, 0.35, vPage.z);
+        float a = (1.0 - 0.75 * far) * (1.0 - smoothstep(mix(0.35, 0.0, far), 1.0, abs(vCloth.x))) * smoothstep(0.0, 0.07, uLength - vCloth.y);
+        gl_FragColor = vec4(0.012, 0.006, 0.003, 0.5 * a);
       }`,
   });
 }

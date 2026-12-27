@@ -102,7 +102,7 @@ export class Desk {
     this.world.add(restingPage('L', (s) => restAngle('L', s), this.pageL), restingPage('R', (s) => restAngle('R', s), this.pageR));
     this.sheet = new Sheet(sheetMaterial(R, L, paperR, paperL, this.blank));
     this.world.add(this.sheet.mesh);
-    this.ribbon = new Ribbon(L, R);
+    this.ribbon = new Ribbon(R);
     this.world.add(this.ribbon.object);
 
     const wick = new THREE.Mesh(
@@ -196,8 +196,9 @@ export class Desk {
   }
 
   // ------------------------------------------------------------- pages
-  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker | null): void {
-    this.ribbon.set(marker);
+  /** glide: the text was reset, rather than a leaf turned. */
+  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker, glide: boolean): void {
+    this.ribbon.set(marker, glide);
     this.pageL.uniforms.tText.value = this.pageR.uniforms.tFacing.value = left ?? this.blank;
     this.pageR.uniforms.tText.value = this.pageL.uniforms.tFacing.value = right ?? this.blank;
   }
@@ -242,7 +243,7 @@ export class Desk {
       }
     }
 
-    this.ribbon.step(dt);
+    this.ribbon.step(dt, reduced.matches);
     this.flicker();
     if (now - this.hourChecked > 5000) {
       this.hourChecked = now;

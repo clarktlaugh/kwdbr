@@ -67,7 +67,9 @@ describe('ribbon marker', () => {
       });
       expect(path[0].y).toBeGreaterThan(1.4);
       expect(path.at(-1)!.y).toBeCloseTo(-1.4);
-      expect(path.at(-1)!.x).toBeGreaterThan(0.5);
+      // square to the edge, so that it hangs without a crease
+      const [q, r] = path.slice(-2);
+      expect(Math.abs(r.x - q.x)).toBeLessThan(0.15 * (q.y - r.y));
     }
   });
 });
