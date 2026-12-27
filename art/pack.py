@@ -32,7 +32,7 @@ def denoise(n, p):
 
 
 scales, raw = {}, {}
-for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves", "ribbon", "window", "pageL", "pageR"):
+for n in ("table", "wall", "candle", "dish", "cover", "boards", "block", "leaves", "ribbon", "window", "bars", "pageL", "pageR"):
     scales[n] = []
     for p in ("amb", "A", "B", "sky", "sun"):
         a = np.clip(denoise(n, p), 0, None)

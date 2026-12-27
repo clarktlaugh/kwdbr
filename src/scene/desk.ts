@@ -27,7 +27,6 @@ export class Desk {
   private glow!: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private blank: THREE.Texture;
   private readonly sky = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), skyMaterial());
-  private readonly bars = new THREE.MeshBasicMaterial({ color: 0x0a0807 });
   private brightness = 0;
   private hourChecked = 0;
   /** The clock behind the window; replaced when previewing another hour. */
@@ -75,7 +74,7 @@ export class Desk {
   }
 
   async load(): Promise<void> {
-    const names = ['table', 'wall', 'window', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves', 'ribbon'];
+    const names = ['table', 'wall', 'window', 'bars', 'candle', 'dish', 'cover', 'boards', 'block', 'leaves', 'ribbon'];
     // glTF flips V, so scenery textures stay unflipped; the pages are built here with V up.
     const [gltf, paperL, paperR, L, R, ...sets] = await Promise.all([
       new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}scene/desk.glb`),
@@ -90,10 +89,9 @@ export class Desk {
       o.material = bakedMaterial(n, sets[i]);
       if (n === 'ribbon') (o.material as THREE.Material).side = THREE.DoubleSide;
     });
-    (gltf.scene.getObjectByName('bars') as THREE.Mesh).material = this.bars;
     this.scene.add(gltf.scene);
 
-    // The view outside; art/scene.py puts the glass at x 2.55, from 0.78 to 3.05 high.
+    // The view outside; art/scene.py puts the opening at x 2.55, from 0.78 to 3.05 high.
     this.sky.position.set(2.55, 1.915, -5.36);
     this.scene.add(this.sky);
     this.setHour();
@@ -192,7 +190,6 @@ export class Desk {
     u.uAltitude.value = d.altitude;
     u.uWest.value = Math.min(1, d.sun.r * 4 + (d.sun.r > 0 ? 0.2 : 0));
     u.uNight.value = d.night;
-    this.bars.color.setRGB(0.006, 0.005, 0.0045).add(d.sky.clone().multiplyScalar(0.03));
   }
 
   // ------------------------------------------------------------- pages

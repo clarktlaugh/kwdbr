@@ -235,12 +235,7 @@ export function skyMaterial() {
       }
       float fbm(vec2 p) { return noise(p) * 0.5 + noise(p * 2.1) * 0.27 + noise(p * 4.3) * 0.15 + noise(p * 8.7) * 0.08; }
       void main() {
-        // Diamond panes of old glass, each bowed and tilted a little differently.
-        vec2 e = vUv * vec2(7.2, 5.6);
-        vec2 g = vec2(e.x + e.y, e.x - e.y);
-        vec2 cell = floor(g), f = fract(g);
-        vec2 tilt = vec2(h(cell), h(cell + 7.3)) - 0.5;
-        vec2 p = vUv + tilt * 0.022 + (f - 0.5) * 0.010 + 0.004 * (vec2(noise(vUv * 26.0), noise(vUv * 26.0 + 9.0)) - 0.5);
+        vec2 p = vUv;
         float y = p.y;
         vec3 c = mix(uHorizon, uZenith, pow(ramp(0.12, 1.05, y), 0.65));
         // cloud, lit from below when the sun is low
@@ -263,13 +258,6 @@ export function skyMaterial() {
         c = mix(c, uHorizon * vec3(0.34, 0.37, 0.42) + uZenith * 0.10, ramp(0.004, -0.004, y - hill1));
         c = mix(c, uHorizon * vec3(0.10, 0.12, 0.09) + uZenith * 0.05, ramp(0.004, -0.004, y - hill2));
         c *= 1.0 + 0.45 * smoothstep(0.0, 0.4, uAltitude);
-        // grime, lead, and the candle caught in a few panes
-        c *= (0.80 + 0.20 * h(cell + 3.0)) * mix(vec3(1.0), vec3(0.93, 0.98, 0.88), h(cell + 5.0));
-        c *= 0.62 + 0.38 * ramp(0.0, 0.22, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
-        float lead = ramp(0.060, 0.030, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
-        c = mix(c, vec3(0.010, 0.009, 0.008) + 0.05 * uSky, lead);
-        float glint = step(0.86, h(cell + 11.0)) * ramp(0.35, 0.0, length(f - 0.5 - tilt * 0.5));
-        c += (1.0 - lead) * vec3(1.0, 0.48, 0.16) * uCandle * (0.010 + 0.10 * glint);
         gl_FragColor = vec4(c, 1.0);
         ${OUTPUT}
       }`,

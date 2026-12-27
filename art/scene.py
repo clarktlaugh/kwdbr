@@ -318,6 +318,22 @@ def leather():
     return m.m
 
 
+def iron():
+    """Forge-black iron with rust in the hollows and bare metal on the arrises; lead around the feet."""
+    m = Mat("iron").set(Metallic=0.55)
+    a, f = m.noise(5, 8, 0.7), m.noise(42, 6, 0.7)
+    scale = m.noise(11, 6, 0.65, stretch=(1, 1, 0.35))
+    c = m.ramp(a, [(0.32, (0.022, 0.020, 0.019)), (0.50, (0.048, 0.042, 0.038)), (0.68, (0.105, 0.092, 0.082))])
+    c = m.mix(m.ramp(scale, [(0.50, g(0)), (0.64, g(0.85))]), c, m.ramp(f, [(0.3, (0.065, 0.025, 0.011)), (0.7, (0.150, 0.062, 0.025))]))
+    c = m.mix(m.ramp(m.attr("wear"), [(0.35, g(0)), (0.65, g(0.9))]), c, (0.20, 0.20, 0.205))
+    m.link(c, "Base Color")
+    m.link(m.ramp(scale, [(0.42, g(0.42)), (0.62, g(0.85))]), "Roughness")
+    n = m.bump(m.voronoi(13, "SMOOTH_F1", m.warp(4, 0.05)), 0.45, 0.022)
+    n = m.bump(scale, 0.6, 0.012, n)
+    m.bump(f, 0.45, 0.005, n)
+    return m.m
+
+
 def brass():
     m = Mat("brass").set(Metallic=1.0)
     a, f = m.noise(3.0, 9, 0.7), m.noise(30, 5, 0.6)
@@ -542,24 +558,31 @@ def window(q=1.0):
 
 
 def bars():
-    parts = []
-    for i in range(1, 4):
-        x = WIN_X - WIN_HALF + i * WIN_HALF / 2
-        parts.append(((x, GLASS_Y - 0.03, WIN_SILL - 0.1), (x, GLASS_Y - 0.03, WIN_TOP + 0.1), 0.034))
-    for i in range(1, 6):
-        z = WIN_SILL + i * (WIN_TOP - WIN_SILL) / 5.6
-        parts.append(((WIN_X - WIN_HALF, GLASS_Y - 0.03, z), (WIN_X + WIN_HALF, GLASS_Y - 0.03, z), 0.026))
+    """Four hand-forged uprights, let into the stone of sill and arch halfway through the wall."""
+    depth = 0.38
+    inset = 0.17 * (depth + 0.03) / 0.83  # how far the splay has closed in by there
+    y0, sill, R = WALL_FACE + depth, WIN_SILL + inset, WIN_HALF - inset
+    n, nz, nt = 4, 220, 48
     out = []
-    from mathutils import Vector
-    for a, b, r in parts:
-        a, b = Vector(a), Vector(b)
-        bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=r, depth=(b - a).length, location=(a + b) / 2)
-        o = bpy.context.active_object
-        o.rotation_euler = (b - a).to_track_quat("Z", "Y").to_euler()
-        out.append(o)
-    o = join("bars", out)
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    return o
+    for i in range(n):
+        dx = (i - (n - 1) / 2) * 2 * R / n
+        lo, hi = sill - 0.09, WIN_SPRING + math.sqrt(R * R - dx * dx) + 0.09
+        T, Q = np.meshgrid(np.linspace(0, 1, nz), np.linspace(0, 2 * math.pi, nt))
+        z = lo + (hi - lo) * T
+        # square stock, its arrises knocked back, turned a little and never quite straight
+        q = Q + 0.62 + 0.20 * (i % 2) + 0.10 * np.sin(z * 2.1 + i)
+        square = (np.abs(np.cos(Q)) ** 7 + np.abs(np.sin(Q)) ** 7) ** (-1 / 7)
+        side = np.floor((Q / (2 * math.pi) * 4 + 0.5) % 4)
+        dents = vnoise(z * 7.5 + side * 9.7, side * 3.1 + i * 5.3, 151) - 0.5
+        rad = 0.040 * square * (1 + 0.17 * dents + 0.10 * fbm(z * 2.2, z * 0 + i, 3, 153))
+        # swollen where the lead was run in around each end
+        rad = rad + 0.020 * (np.exp(-((z - sill) / 0.030) ** 4) + np.exp(-((z - hi + 0.09) / 0.030) ** 4)) * (0.8 + 0.8 * vnoise(Q * 2, z * 20 + i, 157))
+        x = WIN_X + dx + 0.012 * np.sin(z * 1.7 + i * 2.3) + rad * np.cos(q)
+        yy = y0 + 0.010 * np.sin(z * 2.3 + i) + rad * np.sin(q)
+        U = np.stack([0.005 + 0.99 * T, (i + 0.03 + 0.94 * Q / (2 * math.pi)) / n], -1)
+        lead = np.exp(-((z - sill) / 0.034) ** 4) + np.exp(-((z - hi + 0.09) / 0.034) ** 4)
+        out.append(grid("bar", np.stack([x, yy, z], -1)[::-1], U[::-1], wear={"wear": lead[::-1]}))
+    return join("bars", out)
 
 
 def lathe(name, prof, n=128, disp=None, loc=(0, 0, 0)):
@@ -865,7 +888,7 @@ def build(q=1.0):
     obs["window"] = window(max(q, 0.45))
     obs["window"].data.materials.append(stone("dressed", 1.05))
     obs["bars"] = bars()
-    obs["bars"].data.materials.append(plain("iron", (0.02, 0.017, 0.015), 0.7))
+    obs["bars"].data.materials.append(iron())
     obs["candle"] = candle()
     obs["candle"].data.materials.append(wax())
     obs["dish"] = dish()
@@ -889,10 +912,10 @@ def use(ls, which):
 
 
 # ---------------------------------------------------------------- bake
-SIZES = {"window": (2048, 512), "table": (3584, 1500), "wall": (2048, 720), "candle": (1024, 1024), "dish": (1024, 512), "cover": (1024, 1024), "block": (2048, 2048),
+SIZES = {"window": (2048, 512), "bars": (1024, 512), "table": (3584, 1500), "wall": (2048, 720), "candle": (1024, 1024), "dish": (1024, 512), "cover": (1024, 1024), "block": (2048, 2048),
          "ribbon": (1024, 128), "pageL": (1024, 1434), "pageR": (1024, 1434), "boards": (2048, 1400), "leaves": (2048, 1400)}
 # Low counts: pack.py denoises, guided by the albedo and normal bakes.
-SPP = {"window": 24, "table": 12, "wall": 14, "candle": 40, "dish": 48, "cover": 32, "block": 16, "ribbon": 32, "pageL": 24, "pageR": 24, "boards": 14, "leaves": 10}
+SPP = {"window": 24, "bars": 40, "table": 12, "wall": 14, "candle": 40, "dish": 48, "cover": 32, "block": 16, "ribbon": 32, "pageL": 24, "pageR": 24, "boards": 14, "leaves": 10}
 
 
 def bake(outdir, scale, names, passes=("amb", "A", "B", "sky", "sun", "albedo", "normal")):
@@ -954,7 +977,10 @@ if __name__ == "__main__":
         sc.cycles.use_denoising = True
         sc.render.resolution_x = int(sys.argv[4]) if len(sys.argv) > 4 else 1280
         sc.render.resolution_y = sc.render.resolution_x * 9 // 16
-        if len(sys.argv) > 6:  # x,y,height: a close look down at one spot
+        if sys.argv[6:] == ["window"]:  # just that corner of the desk view
+            sc.render.use_border = sc.render.use_crop_to_border = True
+            sc.render.border_min_x, sc.render.border_max_x, sc.render.border_min_y, sc.render.border_max_y = 0.57, 0.81, 0.62, 1.0
+        elif len(sys.argv) > 6:  # x,y,height: a close look down at one spot
             x, y, h = map(float, sys.argv[6].split(","))
             sc.camera.location, sc.camera.rotation_euler = (x, y - 0.6, h), (math.atan2(0.6, h), 0, 0)
             sc.render.resolution_y = sc.render.resolution_x * 5 // 8
@@ -970,7 +996,7 @@ if __name__ == "__main__":
         for n, o in obs.items():
             if n.startswith("page"):
                 continue
-            keep = {"block": 0.10, "candle": 0.35, "leaves": 0.12, "dish": 0.4, "boards": 0.5, "cover": 0.6, "window": 0.4}.get(n)
+            keep = {"block": 0.10, "candle": 0.35, "leaves": 0.12, "dish": 0.4, "boards": 0.5, "cover": 0.6, "window": 0.4, "bars": 0.2}.get(n)
             if keep:
                 bpy.context.view_layer.objects.active = o
                 m = o.modifiers.new("d", "DECIMATE")

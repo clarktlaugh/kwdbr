@@ -8,7 +8,7 @@ export interface Daylight {
   sky: THREE.Color;
   /** Direct sun through the bars; the window faces west, so afternoons only. */
   sun: THREE.Color;
-  /** What is seen through the glass. */
+  /** What is seen through the window. */
   zenith: THREE.Color;
   horizon: THREE.Color;
   /** 0 by day, 1 when the stars are out. */
