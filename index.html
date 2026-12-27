@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Daily Bible Reading</title>
+    <meta name="description" content="An open Bible on a stone desk, lit by a candle, turned to the current reading." />
+    <meta name="theme-color" content="#0b0705" />
+    <link rel="icon" href="/icon.png" type="image/png" />
+  </head>
+  <body class="loading">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <div id="vignette" aria-hidden="true"></div>
+
+    <main>
+      <section id="desk">
+        <p id="desk-date"></p>
+        <h1 id="desk-title"></h1>
+        <button id="open" type="button">Open the reading</button>
+        <a class="podcast" target="_blank" rel="noopener" title="Opens YouTube" hidden>Watch the podcast</a>
+      </section>
+      <article id="text" class="sr-only" aria-live="polite"></article>
+    </main>
+
+    <nav id="corner">
+      <button type="button" data-dialog="plan">Reading plan</button>
+      <button type="button" data-dialog="apps" id="apps-link">Desktop app</button>
+    </nav>
+
+    <div id="bar" role="toolbar" aria-label="Reading controls" inert>
+      <button type="button" id="close" title="Back to the desk (Esc)">Close</button>
+      <span class="group">
+        <button type="button" id="prev" aria-label="Previous page">‹</button>
+        <output id="folio"></output>
+        <button type="button" id="next" aria-label="Next page">›</button>
+      </span>
+      <span class="group" role="group" aria-label="Font size">
+        <button type="button" id="smaller" aria-label="Smaller text"><small>A</small></button>
+        <output id="size"></output>
+        <button type="button" id="larger" aria-label="Larger text">A</button>
+      </span>
+      <select id="version" aria-label="Translation"></select>
+      <a class="podcast" target="_blank" rel="noopener" title="Opens YouTube" hidden>Podcast</a>
+    </div>
+
+    <p id="toast" role="status"></p>
+
+    <dialog id="plan" aria-labelledby="plan-title">
+      <header>
+        <h2 id="plan-title">Reading plan</h2>
+        <form method="dialog"><button>Close</button></form>
+      </header>
+      <ol id="plan-list"></ol>
+      <footer id="notices">
+        <p>The King James Version, American Standard Version (1901), Berean Standard Bible and Jewish Publication Society Tanakh (1917) are in the public domain.</p>
+        <p>
+          Scripture quotations marked “ESV” are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing
+          ministry of Good News Publishers. Used by permission. All rights reserved.
+          <a href="https://www.esv.org" target="_blank" rel="noopener">esv.org</a>
+        </p>
+      </footer>
+    </dialog>
+
+    <dialog id="apps" aria-labelledby="apps-title">
+      <header>
+        <h2 id="apps-title">Desktop app</h2>
+        <form method="dialog"><button>Close</button></form>
+      </header>
+      <p>The same desk and the same reading plan, in its own window. Every translation but the ESV works offline.</p>
+      <div class="downloads">
+        <a href="/download/mac" id="dl-mac"><strong>Download for Mac</strong><span>macOS 12 or later, Apple silicon and Intel</span></a>
+        <a href="/download/windows" id="dl-win"><strong>Download for Windows</strong><span>Windows 10 or later, 64-bit</span></a>
+      </div>
+      <h3>First launch</h3>
+      <p>These builds are not signed with a paid developer certificate, so your computer will ask you to confirm once.</p>
+      <p><strong>Mac:</strong> open the app, dismiss the warning, then go to System Settings → Privacy &amp; Security and choose Open Anyway.</p>
+      <p><strong>Windows:</strong> on the SmartScreen notice, choose More info, then Run anyway.</p>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
