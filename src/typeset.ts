@@ -32,7 +32,9 @@ interface Word {
   index: number;
 }
 
-export function typeset(p: Passage, size: number, measure: Measure): Page[] {
+/** oneSided: every page is a right-hand page, for screens that show one at a time. */
+export function typeset(p: Passage, size: number, measure: Measure, oneSided = false): Page[] {
+  const isLeft = (i: number) => !oneSided && i % 2 === 0; // page 1 is a left-hand page
   const width = PAGE.w - PAGE.inner - PAGE.outer;
   const lh = size * 1.34;
   const bottom = PAGE.h - PAGE.bottom;
@@ -45,7 +47,7 @@ export function typeset(p: Passage, size: number, measure: Measure): Page[] {
   let page!: Page;
   let y = 0;
   let count = 0;
-  const left = () => (pages.length % 2 === 1 ? PAGE.outer : PAGE.inner); // page 1 is a left-hand page
+  const left = () => (isLeft(pages.length - 1) ? PAGE.outer : PAGE.inner);
 
   const newPage = () => {
     page = { glyphs: [], firstWord: count, end: 0 };
@@ -187,10 +189,10 @@ export function typeset(p: Passage, size: number, measure: Measure): Page[] {
 
   // Running heads and folios.
   pages.forEach((pg, i) => {
-    const x0 = i % 2 === 0 ? PAGE.outer : PAGE.inner;
+    const x0 = isLeft(i) ? PAGE.outer : PAGE.inner;
     const mid = (text: string, font: string) => x0 + (width - measure(text, font)) / 2;
     const head = `30px ${DISPLAY}`;
-    const text = i % 2 === 0 ? p.reference : `${p.reference} · ${VERSIONS[p.version].short}`;
+    const text = isLeft(i) ? p.reference : `${p.reference} · ${VERSIONS[p.version].short}`;
     if (i > 0) pg.glyphs.push({ text, font: head, color: '#5a3a22', x: mid(text, head), y: 88 });
     const folio = `500 26px ${BODY}`;
     pg.glyphs.push({ text: String(i + 1), font: folio, color: '#5a3a22', x: mid(String(i + 1), folio), y: PAGE.h - 58 });

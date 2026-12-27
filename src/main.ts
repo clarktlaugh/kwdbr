@@ -39,26 +39,26 @@ const measure = (text: string, font: string) => {
 function layout(): void {
   if (!passage) return;
   const unit = desk.pxPerUnit;
-  pages = typeset(passage, Math.min(110, settings.fontSize / unit), measure);
+  pages = typeset(passage, Math.min(110, settings.fontSize / unit), measure, desk.single);
   textures.reset(pages, unit);
   page = pageOfWord(pages, word);
   if (!desk.single) page -= page % 2;
   show(true);
 }
 
-const spread = () => page - (page % 2);
+/** The page on the left of the open book. One at a time, the page being read is always on the right. */
+const spread = () => (desk.single ? page - 1 : page);
 
 /** Opens the book at two pages. The ribbon lies on the right-hand side of the spread where the reading ends. */
-function open(left: number, right: number, glide = false): void {
+function open(left: number, right: number, glide = false, fade = false): void {
   const last = pages.length - 1;
-  const marked = last - (last % 2) + 1;
-  desk.setPages(textures.get(left), textures.get(right), { open: right === marked, end: pages[last].end, under: Math.max(0, (marked - right) / 2) }, glide);
+  const marked = desk.single ? last : last - (last % 2) + 1;
+  desk.setPages(textures.get(left), textures.get(right), { open: right === marked, end: pages[last].end, under: Math.max(0, (marked - right) / (desk.single ? 1 : 2)) }, glide, fade);
 }
 
-function show(glide = false): void {
+function show(glide = false, fade = false): void {
   const s = spread();
-  open(s, s + 1, glide);
-  desk.sideTarget = page % 2 ? 1 : -1;
+  open(s, s + 1, glide, fade);
   controls();
   setTimeout(() => !busy && textures.settle(s), 60);
 }
@@ -81,18 +81,18 @@ function controls(): void {
 interface Turn { dir: 1 | -1; target: number; t: number }
 let leaf: Turn | null = null;
 
-/** Picks up a leaf. Returns null when there is nothing that way or no leaf is needed. */
+/** The page one step away, or null at either end. */
+function pageBeyond(dir: 1 | -1): number | null {
+  const target = page + (desk.single ? dir : dir * 2);
+  return target < 0 || target > lastStart() ? null : target;
+}
+
+/** Picks up a leaf. Returns null when there is nothing that way. */
 function beginTurn(dir: 1 | -1): Turn | null {
   if (busy) return null;
-  const target = page + (desk.single ? dir : dir * 2);
-  if (target < 0 || target > lastStart()) return null;
+  const target = pageBeyond(dir);
+  if (target === null) return null;
   const s = spread();
-  if (target - (target % 2) === s) {
-    page = target;
-    word = pages[page].firstWord;
-    show();
-    return null;
-  }
   busy = true;
   if (dir > 0) {
     desk.lift(textures.get(s + 1), textures.get(s + 2), 0);
@@ -109,7 +109,6 @@ function finishTurn(turn: Turn, commit: boolean): void {
   if (commit) {
     page = turn.target;
     word = pages[page].firstWord;
-    desk.sideTarget = page % 2 ? 1 : -1;
     controls();
   }
   desk.releaseSheet(turn.t, end, () => {
@@ -122,6 +121,14 @@ function finishTurn(turn: Turn, commit: boolean): void {
 }
 
 function turn(dir: 1 | -1): void {
+  if (desk.single) {
+    const target = busy ? null : pageBeyond(dir);
+    if (target === null) return;
+    page = target;
+    word = pages[page].firstWord;
+    show(false, true);
+    return;
+  }
   const t = beginTurn(dir);
   if (t) finishTurn(t, true);
 }
@@ -264,6 +271,11 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (!press?.reading) return;
   const dx = e.clientX - press.x;
+  if (desk.single) {
+    // Nothing follows the finger; a sideways swipe counts once it is let go.
+    if (Math.hypot(dx, e.clientY - press.y) > 10) press.moved = true;
+    return;
+  }
   if (!press.moved && Math.abs(dx) > 8) {
     press.moved = true;
     leaf = beginTurn(dx < 0 ? 1 : -1);
@@ -285,6 +297,9 @@ function release(e: PointerEvent): void {
     const travelled = leaf.dir > 0 ? leaf.t : 1 - leaf.t;
     finishTurn(leaf, e.type === 'pointerup' && travelled > 0.12);
     leaf = null;
+  } else if (p?.moved && p.reading && desk.single && e.type === 'pointerup') {
+    const dx = e.clientX - p.x;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - p.y)) turn(dx < 0 ? 1 : -1);
   } else if (p && !p.moved && e.type === 'pointerup') {
     if (!p.reading) zoomTo(1);
     else {

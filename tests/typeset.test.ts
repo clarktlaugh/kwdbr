@@ -29,6 +29,14 @@ describe('typesetting', () => {
       expect(got).toBe(want);
     }
   });
+  it('sets every page as a right-hand page when shown one at a time', () => {
+    const pages = typeset(passage(1), 44, measure, true);
+    expect(pages.length).toBeGreaterThan(2);
+    // The last glyph is the folio, centred in the text block, so it gives the margins away.
+    const centres = pages.map((p, i) => p.glyphs.at(-1)!.x + measure(String(i + 1), p.glyphs.at(-1)!.font) / 2);
+    for (const c of centres) expect(c).toBeCloseTo((PAGE.inner + PAGE.w - PAGE.outer) / 2);
+  });
+
   it('keeps the place when the size changes', () => {
     const small = typeset(passage(1), 24, measure);
     const large = typeset(passage(1), 60, measure);

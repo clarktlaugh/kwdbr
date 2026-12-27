@@ -37,12 +37,11 @@ export class Desk {
   /** 0 at the desk, 1 leaning over the page. */
   zoom = 0;
   zoomTarget = 0;
-  /** In single-page view: -1 looks at the left page, 1 at the right. */
-  sideTarget = -1;
-  private side = -1;
   private pointer = new THREE.Vector2();
   private look = new THREE.Vector2();
   private turning: { from: number; to: number; at: number; ms: number; done: () => void } | null = null;
+  /** How far the words now on the pages have come through. */
+  private shown = 1;
   private last = 0;
   private time = 0;
   private lean = 0;
@@ -142,7 +141,7 @@ export class Desk {
     const d = Math.max(h / (1 - barShare) / (2 * TAN), w / (2 * TAN * aspect));
     const visible = 2 * TAN * d;
     const y = -(visible * barShare) / 2;
-    const x = this.single ? this.side * 0.96 : 0;
+    const x = this.single ? 0.96 : 0; // one at a time, every page is shown on the right
     const tilt = 0.10;
     const top = 0.6;
     return { pos: new THREE.Vector3(x, top + d * Math.cos(tilt), -y + d * Math.sin(tilt)), at: new THREE.Vector3(x, top, -y), fov: FOV };
@@ -196,9 +195,14 @@ export class Desk {
   }
 
   // ------------------------------------------------------------- pages
-  /** glide: the text was reset, rather than a leaf turned. */
-  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker, glide: boolean): void {
-    this.ribbon.set(marker, glide);
+  /** glide: the text was reset, rather than a leaf turned. fade: the words change in place. */
+  setPages(left: THREE.Texture | null, right: THREE.Texture | null, marker: Marker, glide: boolean, fade = false): void {
+    this.ribbon.set(marker, glide || fade);
+    this.shown = fade && !reduced.matches ? 0 : 1;
+    for (const { uniforms: u } of [this.pageL, this.pageR]) {
+      u.tBefore.value = u.tText.value;
+      u.uShown.value = this.shown;
+    }
     this.pageL.uniforms.tText.value = this.pageR.uniforms.tFacing.value = left ?? this.blank;
     this.pageR.uniforms.tText.value = this.pageL.uniforms.tFacing.value = right ?? this.blank;
   }
@@ -229,7 +233,6 @@ export class Desk {
     const follow = (rate: number) => (reduced.matches ? 1 : 1 - Math.exp(-dt * rate));
     this.zoom += (this.zoomTarget - this.zoom) * follow(3.2);
     if (Math.abs(this.zoomTarget - this.zoom) < 0.0004) this.zoom = this.zoomTarget;
-    this.side += (this.sideTarget - this.side) * follow(5);
     this.look.lerp(this.pointer, follow(2));
 
     if (this.turning) {
@@ -243,6 +246,10 @@ export class Desk {
       }
     }
 
+    if (this.shown < 1) {
+      this.shown = Math.min(1, this.shown + dt / 0.22);
+      this.pageL.uniforms.uShown.value = this.pageR.uniforms.uShown.value = this.shown;
+    }
     this.ribbon.step(dt, reduced.matches);
     this.flicker();
     if (now - this.hourChecked > 5000) {
@@ -256,7 +263,8 @@ export class Desk {
     this.camera.position.lerpVectors(a.pos, b.pos, z);
     const at = a.at.lerp(b.at, z);
     this.camera.fov = THREE.MathUtils.lerp(a.fov, b.fov, z);
-    if (!reduced.matches) {
+    // The view leans a little towards the mouse, but not after a finger.
+    if (!reduced.matches && !this.single) {
       const sway = 1 - z * 0.9;
       this.camera.position.x += this.look.x * 0.22 * sway;
       this.camera.position.y -= this.look.y * 0.12 * sway;

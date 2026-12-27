@@ -125,14 +125,15 @@ const SHEET_SHADOW = /* glsl */ `
 
 export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE.Texture, text: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { ...light, ...bakeUniforms(name, set), tPaper: { value: paper }, tText: { value: text }, tFacing: { value: text } },
+    uniforms: { ...light, ...bakeUniforms(name, set), tPaper: { value: paper }, tText: { value: text }, tFacing: { value: text }, tBefore: { value: text }, uShown: { value: 1 } },
     defines: name === 'pageL' ? { LEFT: 1 } : {},
     vertexShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vPos;
       void main() { vUv = uv; vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
       varying vec2 vUv; varying vec3 vPos;
-      uniform sampler2D tText, tFacing, tPaper;
+      uniform sampler2D tText, tFacing, tBefore, tPaper;
+      uniform float uShown; // while one page's words give way to the next
       ${COMMON} ${PAPER} ${SHEET_SHADOW}
       void main() {
         vec2 fromLeft = vUv;
@@ -141,7 +142,9 @@ export function pageMaterial(name: 'pageL' | 'pageR', set: BakeSet, paper: THREE
         #endif
         vec3 l = (bakedAmbient(vUv) + bakedDay(vUv)) * sheetOcclusion() + bakedCandle(vUv) * sheetShadow();
         vec3 p = leaf(tPaper, vUv).rgb;
-        gl_FragColor = vec4(l * p * ink(tText, fromLeft, p) * offset(tFacing, fromLeft), 1.0);
+        vec3 words = ink(tText, fromLeft, p);
+        if (uShown < 1.0) words = mix(ink(tBefore, fromLeft, p), words, uShown);
+        gl_FragColor = vec4(l * p * words * offset(tFacing, fromLeft), 1.0);
         ${OUTPUT}
       }`,
   });
