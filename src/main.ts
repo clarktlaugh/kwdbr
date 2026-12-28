@@ -412,18 +412,20 @@ canvas.addEventListener('pointermove', (e) => {
   if (!touches.has(e.pointerId)) return;
   touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (touches.size === 2) {
+    if (desk.single) return; // a phone shows the desk or the page, and nothing between
     const d = spreadOf();
     nudgeZoom((d - pinch) / 260);
     pinch = d;
     return;
   }
-  if (!press?.reading) return;
+  if (!press) return;
   const dx = e.clientX - press.x;
   if (desk.single) {
     // Nothing follows the finger; a sideways swipe counts once it is let go.
     if (Math.hypot(dx, e.clientY - press.y) > 10) press.moved = true;
     return;
   }
+  if (!press.reading) return;
   if (!press.moved && Math.abs(dx) > 8) {
     press.moved = true;
     leaf = beginTurn(dx < 0 ? 1 : -1);
@@ -457,6 +459,8 @@ function release(e: PointerEvent): void {
     }
   }
 }
+// Safari ignores the page's request not to be magnified, but listens to this.
+if (matchMedia('(pointer: coarse)').matches) document.addEventListener('gesturestart', (e) => e.preventDefault());
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 
