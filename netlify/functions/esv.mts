@@ -1,7 +1,7 @@
 import type { Config } from '@netlify/functions';
 import schedule from '../../public/content/schedule.json' with { type: 'json' };
 import { assemble, parseEsvText, type Passage } from '../../src/content/passage';
-import { formatReference, parseSections, type Reference } from '../../src/content/reference';
+import { formatReference, parseSections, singly, type Reference } from '../../src/content/reference';
 
 const NOTICE =
   'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.';
@@ -46,7 +46,7 @@ export default async (req: Request) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return ((await res.json()) as { passages?: string[] }).passages ?? [];
   };
-  const sections = parseSections(passage);
+  const sections = parseSections(passage).map((s) => ({ ...s, refs: s.refs.flatMap(singly) }));
   const refs = sections.flatMap((s) => s.refs);
   let texts: string[];
   try {

@@ -138,13 +138,11 @@ export function parseEsvText(text: string, ref: Reference): Para[] {
     const indent = /^ */.exec(line)![0].length;
     const poetry = indent >= 4;
     if (poetry) open = null;
-    // A psalm's title is the one line that has neither a number nor an indent.
-    if (ref.book === 'Psalms' && !poetry && !open && !/^\s*\[/.test(line)) {
-      if (last && chapter < ref.endChapter) {
-        paras.push(chapterPara(ref.book, ++chapter));
-        last = 0;
-      }
-      if (!last) {
+    if (ref.book === 'Psalms') {
+      // "Beth" and the other letters that head the parts of Psalm 119.
+      if (chapter === 119 && /^\s*[A-Z][a-z]+( and [A-Z][a-z]+)?\s*$/.test(line)) continue;
+      // What comes before the first number is the psalm's title.
+      if (!last && !/^\s*\[/.test(line)) {
         paras.push({ kind: 'title', items: [{ t: line.trim() }] });
         continue;
       }

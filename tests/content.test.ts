@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assemble, hasItems, italicRuns, offered, parseEsvText, type Para, type Passage, type StoredBook, type Version } from '../src/content/passage';
-import { BOOKS, parseReference, parseSections } from '../src/content/reference';
+import { BOOKS, formatReference, parseReference, parseSections, singly } from '../src/content/reference';
 import { currentIndex, dateLabel, localDate, podcastFor, validateSchedule } from '../src/content/schedule';
 import { book, json, read } from './books';
 
@@ -146,9 +146,12 @@ describe('ESV text', () => {
       { kind: 'prose', items: [{ v: 1 }, { t: 'Next chapter. ' }] },
     ]);
   });
-  it('knows psalm titles, which have no number and no indent', () => {
-    const text = ['  A Psalm of David.', '', '    [1] A line,', '        its answer.', '', '  To the choirmaster.', '', '    [1] Another. Selah'].join('\n');
-    const ref = parseReference('Psalm 3-4');
-    expect(outline(assemble([{ label: 'Psalm 3-4', refs: [ref] }], [[parseEsvText(text, ref)]])).filter((x) => x)).toEqual(['Psalm 3', 'title', 1, 'Psalm 4', 'title', 1]);
+  it('knows psalm titles, and leaves out the letters of Psalm 119', () => {
+    const lines = (...l: string[]) => l.join('\n');
+    const [three, four] = parseSections('Psalm 3-4')[0].refs.flatMap(singly);
+    expect([three, four].map(formatReference)).toEqual(['Psalms 3', 'Psalms 4']);
+    expect(singly(parseReference('Psalm 3:5-5:2')).map(formatReference)).toEqual(['Psalms 3:5-176', 'Psalms 4', 'Psalms 5:1-2']);
+    expect(outline(parseEsvText(lines('  A Psalm of David.', '', '    [1] A line,'), four))).toEqual(['Psalm 4', 'title', 1]);
+    expect(outline(parseEsvText(lines('  Aleph', '', '    [8] One.', '', '  Beth', '', '    [9] Two.'), parseReference('Psalm 119:8-9')))).toEqual(['Psalm 119', 8, 9]);
   });
 });

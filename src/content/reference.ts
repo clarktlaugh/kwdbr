@@ -79,10 +79,22 @@ export function parseSections(input: string): Section[] {
   return sections;
 }
 
+/** Psalms one by one, as each has its own title: "Psalms 3-4" is 3 and 4. */
+export function singly(ref: Reference): Reference[] {
+  if (ref.book !== 'Psalms') return [ref];
+  return Array.from({ length: ref.endChapter - ref.startChapter + 1 }, (_, i) => {
+    const n = ref.startChapter + i;
+    return { book: ref.book, startChapter: n, endChapter: n, startVerse: i ? undefined : ref.startVerse, endVerse: n === ref.endChapter ? ref.endVerse : undefined };
+  });
+}
+
 /** Writes a reference out in full, with its proper book name. */
 export function formatReference({ book, startChapter, endChapter, startVerse, endVerse }: Reference): string {
   const from = `${book} ${startChapter}${startVerse === undefined ? '' : `:${startVerse}`}`;
   if (endChapter !== startChapter) return `${from}-${endChapter}${endVerse === undefined ? '' : `:${endVerse}`}`;
+  if (startVerse === undefined && endVerse !== undefined) return `${from}:1-${endVerse}`;
+  // "Psalms 3:5" to its end; no chapter has more verses than Psalm 119.
+  if (startVerse !== undefined && endVerse === undefined) return `${from}-176`;
   return endVerse === startVerse ? from : `${from}-${endVerse}`;
 }
 
