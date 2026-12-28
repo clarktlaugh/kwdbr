@@ -26,13 +26,13 @@ button:disabled { opacity: 0.35; cursor: default; }
 #desk { position: fixed; inset: auto 0 0; padding: 0 24px max(18px, env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 0 26px; pointer-events: none; transition: opacity 0.5s; text-shadow: 0 1px 14px #000, 0 0 3px #000; }
 #desk p { margin: 0; color: var(--dim); font-style: italic; }
 #desk h1 { margin: 0; font: 400 clamp(30px, 3vw, 40px)/1.1 var(--display); }
-#desk button, #desk a { pointer-events: auto; padding: 0 6px; color: var(--flame); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
-#desk a { display: inline-flex; align-items: center; min-height: 44px; }
-#desk button:hover, #desk a:hover { color: #ffd08a; }
+#desk button { pointer-events: auto; padding: 0 6px; color: var(--flame); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+#desk button:hover { color: #ffd08a; }
 .reading #desk { opacity: 0; visibility: hidden; transition: opacity 0.4s, visibility 0s 0.4s; }
 
 #corner { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 22px; display: flex; gap: 24px; transition: opacity 0.4s; text-shadow: 0 1px 8px #000, 0 0 2px #000; }
-#corner button:hover { color: var(--flame); }
+#corner a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+#corner button:hover, #corner a:hover { color: var(--flame); }
 .reading #corner { opacity: 0; visibility: hidden; }
 
 #bar { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translate(-50%, 90px); display: flex; align-items: center; gap: 22px; padding: 0 18px;

@@ -17,6 +17,8 @@ const FOOT = -PAGE_H / 2;
 const HEAD = PAGE_H / 2;
 /** Length that shows above the pages before it goes down into the spine. */
 const SEWN = 0.17;
+/** Depth under a single leaf. */
+const SHUT_IN = 0.03;
 const NC = 8; // strips across the ribbon
 const DOWN = 60; // rows along the margin, across the page, and beyond its foot
 const SWEEP = 48;
@@ -123,7 +125,8 @@ function lay(geo: THREE.BufferGeometry, lie: Lie, shadow: boolean): number {
       let lift = 0; // height above whatever it shades
       if (y >= FOOT) {
         // On the open page only its last inch still dips to where it was shut in.
-        const deep = lie.deep * (lie.open ? 1 - THREE.MathUtils.smoothstep(y - FOOT, 0, 0.15) : 1);
+        // Under a leaf it is out of sight at once; only the end that hangs out sinks into place.
+        const deep = lie.open ? lie.deep * (1 - THREE.MathUtils.smoothstep(y - FOOT, 0, 0.15)) : Math.max(lie.deep, SHUT_IN);
         p = onPage(s, Math.min(y, HEAD), (shadow ? 0.004 : 0.006 + 0.004 * (1 - c ** 4)) - deep);
         if (y > HEAD) {
           // over the head of the pages and down to where it is sewn in
@@ -196,7 +199,7 @@ export class Ribbon {
 
   /** glide: the pages were reset under it, so no leaf hides the change. */
   set(m: Marker, glide: boolean): void {
-    this.goal = { end: m.end, out: exitAt(m.end), deep: m.open ? 0 : 0.03 + 0.009 * Math.min(m.under, 12), open: m.open };
+    this.goal = { end: m.end, out: exitAt(m.end), deep: m.open ? 0 : SHUT_IN + 0.009 * Math.min(m.under, 12), open: m.open };
     if (!this.now) {
       this.now = { ...this.goal };
       this.apply();
@@ -240,7 +243,7 @@ export class Ribbon {
     const lie = this.now!;
     const length = lay(this.cloth.geometry, lie, false);
     lay(this.shade.geometry, lie, true);
-    this.cloth.material.uniforms.uTuck.value = lie.open ? 0 : Math.min(1, lie.deep / 0.03);
+    this.cloth.material.uniforms.uTuck.value = lie.open ? 0 : Math.min(1, lie.deep / SHUT_IN);
     for (const o of [this.cloth, this.shade]) {
       o.material.uniforms.uLength.value = length;
       o.material.uniforms.uDrawn.value = this.drawn;
