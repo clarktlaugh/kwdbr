@@ -32,6 +32,12 @@ export function savePlace(store: Pick<Storage, 'setItem'>, p: Place): void {
   }
 }
 
+/** Finds a place in the schedule, or -1 if its passage is no longer there. */
+export function locate(s: Schedule, place: Pick<Place, 'date' | 'passage'>): number {
+  const exact = s.readings.findIndex((r) => r.passage === place.passage && r.date === place.date);
+  return exact < 0 ? s.readings.findIndex((r) => r.passage === place.passage) : exact;
+}
+
 /**
  * Where to open the book. A new reader starts at the current reading. Anyone else goes back to
  * their own place, however far behind; if they had finished that reading on an earlier day,
@@ -40,8 +46,7 @@ export function savePlace(store: Pick<Storage, 'setItem'>, p: Place): void {
 export function resume(s: Schedule, today: string, place: Place | null): { index: number; word: number; done: boolean } {
   const current = currentIndex(s, today);
   if (!place) return { index: current, word: 0, done: false };
-  let index = s.readings.findIndex((r) => r.passage === place.passage && r.date === place.date);
-  if (index < 0) index = s.readings.findIndex((r) => r.passage === place.passage);
+  const index = locate(s, place);
   if (index < 0) return { index: current, word: 0, done: false };
   if (place.done && place.day < today && index < current) return { index: index + 1, word: 0, done: false };
   return { index, word: place.word, done: place.done };

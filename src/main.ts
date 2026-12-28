@@ -9,7 +9,7 @@ import { currentIndex, dateLabel, localDate, podcastFor, startsLabel, type Sched
 import { PageTextures } from './pages';
 import { Desk } from './scene/desk';
 import type { Marker } from './scene/ribbon';
-import { loadPlace, mayPass, resume, savePlace } from './place';
+import { loadPlace, locate, mayPass, resume, savePlace, type Place } from './place';
 import { FONT, loadSettings, saveSettings, storage } from './settings';
 import { BODY, pageOfWord, typeset, type Page } from './typeset';
 
@@ -109,6 +109,11 @@ async function prepare(dir: 1 | -1): Promise<void> {
   if (!desk.single) c.textures.get(first + 1);
 }
 
+function prepareBoth(): void {
+  void prepare(1);
+  void prepare(-1);
+}
+
 /** The ribbon lies on the right-hand side of the spread where the reading ends. */
 function marker(of: Page[], right: number): Marker {
   const last = of.length - 1;
@@ -134,8 +139,7 @@ function show(glide = false, fade = false): void {
   setTimeout(() => {
     if (busy || chapter?.textures !== textures) return;
     textures.settle(page);
-    void prepare(1);
-    void prepare(-1);
+    prepareBoth();
   }, 60);
 }
 
@@ -143,9 +147,12 @@ function show(glide = false, fade = false): void {
 function remember(): void {
   if (isReading()) done = atEdge(1);
   $('open').textContent = word > 0 ? 'Continue the reading' : 'Open the reading';
-  if (pretend) return;
+  if (!pretend) savePlace(storage(), place());
+}
+
+function place(): Place {
   const { date, passage: reference } = schedule.readings[reading];
-  savePlace(storage(), { date, passage: reference, word, done, day: today });
+  return { date, passage: reference, word, done, day: today };
 }
 
 const startOfLast = (of: Page[]) => (desk.single ? of.length - 1 : of.length - 1 - ((of.length - 1) % 2));
@@ -506,6 +513,30 @@ if (pretend || hour) {
   };
 }
 
+let checking = false;
+/** When the date changes, does what opening the app afresh would do, but never moves a page that is being read. */
+async function newDay(): Promise<void> {
+  if (checking || busy || now() === today) return;
+  checking = true;
+  const fresh = await loadSchedule().catch(() => schedule); // it may have changed, or gained a podcast
+  checking = false;
+  if (busy) return; // in the middle of a turn; the next check will do
+  const mine = place();
+  schedule = fresh;
+  today = now();
+  const index = locate(schedule, mine);
+  if (index < 0 || !isReading()) {
+    // Another window may have been read in since, so go by the place it saved.
+    const { index: to, ...at } = resume(schedule, today, loadPlace(storage()) ?? mine);
+    if (to !== index || at.word !== word) return openReading(to, at);
+  }
+  reading = chapter!.index = index;
+  describe();
+  if ($<HTMLDialogElement>('plan').open) renderPlan();
+  controls();
+  prepareBoth();
+}
+
 async function start(): Promise<void> {
   if (isNative) $('apps-link').remove();
   const fonts = [`500 20px ${BODY}`, `italic 500 20px ${BODY}`, `600 20px ${BODY}`, '20px "IM Fell English SC"'].map((f) => document.fonts.load(f));
@@ -515,14 +546,10 @@ async function start(): Promise<void> {
   const { index, ...at } = resume(schedule, today, pretend ? null : loadPlace(storage()));
   await openReading(index, at);
   document.body.classList.remove('loading');
-  // Left open overnight, a finished reading gives way to the next when its day comes; an unfinished one waits.
-  setInterval(() => {
-    if (now() === today) return;
-    today = now();
-    describe();
-    if (done && !isReading() && !busy && mayPass(schedule, today, reading, 1)) void openReading(reading + 1);
-    else if (!busy) show();
-  }, 60_000);
+  // The app may be left open for months, or asleep for days.
+  setInterval(newDay, 60_000);
+  addEventListener('focus', newDay);
+  document.addEventListener('visibilitychange', () => document.hidden || newDay());
 }
 
 start().catch((e) => {
