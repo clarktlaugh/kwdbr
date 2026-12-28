@@ -762,19 +762,6 @@ def book(lod=1.0):
     obs["boards"] = join("boards", boards)
 
     parts = []
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            if (sx, sy) == (1, -1):
-                continue  # lost long ago
-            o = box("corner", (0.34, 0.34, 0.074), (sx * (cw - 0.150), sy * (ch / 2 - 0.150), 0.036), 0.02, 4)
-            o.rotation_euler = (0, 0, sx * sy * 0.03)
-            o.data.materials.append(bra)
-            parts.append(o)
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=0.028, location=(sx * (cw - 0.055), sy * (ch / 2 - 0.055), 0.070))
-            o = bpy.context.active_object
-            bpy.ops.object.shade_smooth()
-            o.data.materials.append(bra)
-            parts.append(o)
     # straps with brass clasps resting on the stone
     for sy, bend in ((-0.72, 0.10), (0.74, -0.07)):
         t = np.linspace(0, 1, 40)
