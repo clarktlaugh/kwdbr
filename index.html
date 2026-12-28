@@ -7,6 +7,12 @@
     <meta name="description" content="An open Bible on a stone desk, lit by a candle, turned to the current reading." />
     <meta name="theme-color" content="#0b0705" />
     <link rel="icon" href="/icon.png" type="image/png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/apple.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Daily Bible" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
   </head>
   <body class="loading">
     <canvas id="scene" aria-hidden="true"></canvas>
@@ -26,6 +32,7 @@
       <button type="button" data-dialog="plan">Reading plan</button>
       <a class="podcast" target="_blank" rel="noopener" title="Opens YouTube" hidden>Podcast</a>
       <button type="button" data-dialog="apps" id="apps-link">Desktop app</button>
+      <button type="button" data-dialog="home" id="home-link" hidden>Add to phone</button>
     </nav>
 
     <div id="bar" role="toolbar" aria-label="Reading controls" inert>
@@ -77,6 +84,27 @@
       <p>These builds are not signed with a paid developer certificate, so your computer will ask you to confirm once.</p>
       <p><strong>Mac:</strong> open the app, dismiss the warning, then go to System Settings → Privacy &amp; Security and choose Open Anyway.</p>
       <p><strong>Windows:</strong> on the SmartScreen notice, choose More info, then Run anyway.</p>
+    </dialog>
+
+    <dialog id="home" aria-labelledby="home-title">
+      <header>
+        <h2 id="home-title">Add to Home Screen</h2>
+        <form method="dialog"><button>Close</button></form>
+      </header>
+      <p>Open the Bible from its own icon, with the whole screen for the page. Every translation but the ESV works offline.</p>
+      <button type="button" id="home-add" hidden>Add to Home Screen</button>
+      <div id="home-apple" hidden>
+        <ol>
+          <li>Tap the Share button, a square with an arrow pointing up. If you don’t see it, tap ••• first.</li>
+          <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+          <li>Tap <strong>Add</strong>.</li>
+        </ol>
+        <p>The app keeps its own place. If you have already started reading here, choose your reading once from the Reading plan there.</p>
+      </div>
+      <ol id="home-android" hidden>
+        <li>Open your browser’s menu, usually ⋮ in the corner.</li>
+        <li>Choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+      </ol>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

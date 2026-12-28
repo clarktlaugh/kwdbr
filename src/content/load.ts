@@ -34,8 +34,10 @@ export async function loadSchedule(): Promise<Schedule> {
 
 const books = new Map<string, Promise<StoredBook>>();
 
+export const bookPath = (version: Version, book: string) => `content/${version.toLowerCase()}/${bookSlug(book)}.json`;
+
 function loadBook(version: Version, book: string): Promise<StoredBook> {
-  const path = `content/${version.toLowerCase()}/${bookSlug(book)}.json`;
+  const path = bookPath(version, book);
   let p = books.get(path);
   if (!p) {
     p = getJson<StoredBook>(import.meta.env.BASE_URL + path).catch((e) => {
