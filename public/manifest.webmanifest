@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Daily Bible Reading",
+  "short_name": "Daily Bible",
+  "description": "An open Bible on a stone desk, lit by a candle, turned to the current reading.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0705",
+  "theme_color": "#0b0705",
+  "categories": ["books", "education"],
+  "icons": [
+    { "src": "/icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

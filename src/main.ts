@@ -6,6 +6,7 @@ import './style.css';
 import { isNative, loadPassage, loadSchedule } from './content/load';
 import { hasItems, offered, VERSIONS, type Passage, type Version } from './content/passage';
 import { currentIndex, dateLabel, localDate, podcastFor, startsLabel, type Schedule } from './content/schedule';
+import { keepApp, keepBooks, offerHomeScreen } from './homescreen';
 import { PageTextures } from './pages';
 import { Desk } from './scene/desk';
 import type { Marker } from './scene/ribbon';
@@ -493,6 +494,7 @@ const picker = $<HTMLSelectElement>('version');
 picker.onchange = () => {
   settings.version = picker.value as Version;
   saveSettings(storage(), settings);
+  keepForOffline();
   void openReading(reading, { word, done }); // translations run close enough in length to keep the place
   picker.blur(); // so the arrow keys go back to turning pages
 };
@@ -526,6 +528,8 @@ if (pretend || hour) {
   };
 }
 
+const keepForOffline = () => void (isNative || keepBooks(schedule, settings.version).catch(console.warn)); // no connection, or no room
+
 let checking = false;
 /** When the date changes, does what opening the app afresh would do, but never moves a page that is being read. */
 async function newDay(): Promise<void> {
@@ -536,6 +540,7 @@ async function newDay(): Promise<void> {
   if (busy) return; // in the middle of a turn; the next check will do
   const mine = place();
   schedule = fresh;
+  keepForOffline();
   today = now();
   const index = locate(schedule, mine);
   if (index < 0 || !isReading()) {
@@ -552,6 +557,7 @@ async function newDay(): Promise<void> {
 
 async function start(): Promise<void> {
   if (isNative) $('apps-link').remove();
+  else offerHomeScreen();
   const fonts = [`500 20px ${BODY}`, `italic 500 20px ${BODY}`, `600 20px ${BODY}`, '20px "IM Fell English SC"'].map((f) => document.fonts.load(f));
   const [plan] = await Promise.all([loadSchedule(), desk.load(), ...fonts]);
   schedule = plan;
@@ -563,6 +569,9 @@ async function start(): Promise<void> {
   setInterval(newDay, 60_000);
   addEventListener('focus', newDay);
   document.addEventListener('visibilitychange', () => document.hidden || newDay());
+  if (isNative) return; // all of it is on the computer already
+  keepApp(isReading).catch(console.error);
+  keepForOffline();
 }
 
 start().catch((e) => {

@@ -48,6 +48,12 @@ Psalm 23
 
 Readings before the start date are kept, so a new year can be added at any time and anyone behind keeps their place; pages won't turn into it before its day. The check also runs on every deploy: a mistyped passage stops the deploy, and the site stays as it was.
 
+## On a phone's Home Screen
+
+"Add to phone" at the top of the desk shows how to add it, or on Android asks for it directly. Once added it opens full screen and offline, except for the ESV. `public/manifest.webmanifest` names it, and the icons in `public/icons` are drawn from `art/icon.svg`.
+
+`src/sw.js` keeps the app, the schedule and the books in the plan on the device, for visitors in a browser too. After a deploy, a visitor's next opening still shows the version they have while the new one downloads; the one after that shows the new one. Schedule and podcast changes are not held back like this.
+
 ## The Bible text
 
 The whole Bible is included in the KJV, ASV and BSB, and the Old Testament in the Tanakh (JPS 1917), all in the public domain. The Tanakh is only offered for readings wholly from the Old Testament. The ASV and BSB leave out 16 New Testament verses found in the KJV, such as Acts 8:37.
