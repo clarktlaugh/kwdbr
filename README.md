@@ -29,7 +29,7 @@ A reading can be anything in the Bible, and several passages at once:
 
 After a semicolon the book may be left out if it is the same; after a comma, the chapter too. A reading can have a name, shown in place of a long list: `{ "date": "2028-01-07", "title": "The Light of the World", "passage": "Isaiah 9:2-7; John 1:1-5, 14" }`.
 
-`podcast` is the YouTube playlist behind the "Watch the podcast" button; while it is empty the button is hidden. To send one week straight to its episode, give that reading its own link: `{ "date": "2027-01-01", "passage": "Genesis 1", "podcast": "https://youtu.be/..." }`.
+`podcast` is the YouTube playlist behind the "Podcast" link; while it is empty the link is hidden. To send one week straight to its episode, give that reading its own link: `{ "date": "2027-01-01", "passage": "Genesis 1", "podcast": "https://youtu.be/..." }`.
 
 `scripts/make-schedule.mjs` works out the dates:
 
