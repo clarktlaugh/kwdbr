@@ -9,11 +9,11 @@ import { restingPage, Sheet } from './sheet';
 
 const FOV = 33;
 const TAN = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-/** The part of the right-hand page with no edge or fold in it, in page units. */
-const CLEAR = { x: 205, y: 50, w: 690, h: 1300 };
-/** The resting right-hand page from spine to edge, as x and height at each 1/200 of its width. */
+/** The part of the left-hand page with no edge or fold in it, in page units. */
+const CLEAR = { x: 105, y: 50, w: 690, h: 1300 };
+/** The resting left-hand page from spine to edge, as distance and height at each 1/200 of its width. */
 const RISE = new Float32Array(201 * 2);
-traceRow((s) => restAngle('R', s), 200, RISE);
+traceRow((s) => restAngle('L', s), 200, RISE);
 const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -147,21 +147,21 @@ export class Desk {
     const perPx = Math.min(CLEAR.w / W, CLEAR.h / H);
     const w = W * perPx;
     const h = H * perPx;
-    return { x: CLEAR.x + (CLEAR.w - w), y: CLEAR.y + (CLEAR.h - h) / 2, w, h, perPx };
+    return { x: CLEAR.x, y: CLEAR.y + (CLEAR.h - h) / 2, w, h, perPx };
   }
 
   /** Where the words go on that part: clear of the sides and of the toolbar. */
   get frame(): Frame {
     const { x, y, w, h, perPx } = this.crop;
     const side = Math.max(22, (this.canvas.clientWidth - 620) / 2) * perPx;
-    return { left: x + side, right: x + w - side, top: y + 62 * perPx, bottom: y + h - 78 * perPx };
+    return { left: x + side, right: x + w - side, top: y + Math.max(62 * perPx, 84), bottom: y + h - 78 * perPx };
   }
 
   private readingPose(): Pose {
     if (this.single) {
       const { x, y, w, h } = this.crop;
-      const i = 2 * Math.round((x + w / 2) / 5);
-      const at = new THREE.Vector3(RISE[i], RISE[i + 1], (y + h / 2 - PAGE.h / 2) / 500);
+      const i = 2 * Math.round((PAGE.w - x - w / 2) / 5);
+      const at = new THREE.Vector3(-RISE[i], RISE[i + 1], (y + h / 2 - PAGE.h / 2) / 500);
       // Looking straight down; the hair's breadth keeps "up" defined.
       return { pos: at.clone().add(new THREE.Vector3(0, h / 500 / (2 * TAN), 0.001)), at, fov: FOV };
     }

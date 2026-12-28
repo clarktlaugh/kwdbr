@@ -130,9 +130,9 @@ function open(left: number, right: number, glide = false): void {
 function show(glide = false, fade = false): void {
   const { textures, lying, spreads } = chapter!;
   if (desk.single) {
-    let at = pageOfWord(spreads, word);
-    at -= at % 2;
-    desk.setPages(lying.get(at), isReading() ? textures.get(page) : lying.get(at + 1), null, false, fade);
+    // The reader's place is on the left-hand page, the one that is leant over.
+    const at = pageOfWord(spreads, word);
+    desk.setPages(isReading() ? textures.get(page) : lying.get(at), lying.get(at + 1), null, false, fade);
   } else open(page, page + 1, glide);
   controls();
   remember();
