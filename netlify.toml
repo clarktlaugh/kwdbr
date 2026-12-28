@@ -1,7 +1,8 @@
 "$schema" = "https://open-api.netlify.com/netlify.schema.json"
 
 [build]
-  command = "npm run build"
+  # A mistake in the schedule stops the deploy, and the site stays as it was.
+  command = "npx vitest run tests/schedule.test.ts && npm run build"
   publish = "dist"
   environment = { NODE_VERSION = "22" }
 

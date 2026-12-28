@@ -1,7 +1,7 @@
 import type { Config } from '@netlify/functions';
 import schedule from '../../public/content/schedule.json' with { type: 'json' };
-import { parseEsvText, type Passage } from '../../src/content/passage';
-import { parseReference } from '../../src/content/reference';
+import { assemble, parseEsvText, type Passage } from '../../src/content/passage';
+import { formatReference, parseSections, singly, type Reference } from '../../src/content/reference';
 
 const NOTICE =
   'Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.';
@@ -38,23 +38,30 @@ export default async (req: Request) => {
   const key = process.env.ESV_API_KEY;
   if (!key) return fail(503, 'The ESV has not been set up on this site yet.');
 
-  let text: string | undefined;
-  try {
-    const res = await fetch(`https://api.esv.org/v3/passage/text/?${new URLSearchParams({ q: passage, ...OPTIONS })}`, {
+  const ask = async (refs: Reference[]): Promise<string[]> => {
+    const res = await fetch(`https://api.esv.org/v3/passage/text/?${new URLSearchParams({ q: refs.map(formatReference).join(';'), ...OPTIONS })}`, {
       headers: { authorization: `Token ${key}` },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) {
-      console.error('ESV API answered', res.status);
-      return fail(502, 'The ESV service is not responding. Please try again later.');
-    }
-    text = ((await res.json()) as { passages?: string[] }).passages?.join('\n\n');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return ((await res.json()) as { passages?: string[] }).passages ?? [];
+  };
+  const sections = parseSections(passage).map((s) => ({ ...s, refs: s.refs.flatMap(singly) }));
+  const refs = sections.flatMap((s) => s.refs);
+  let texts: string[];
+  try {
+    texts = await ask(refs);
+    // Should they not come back one for one, ask for each by itself.
+    if (refs.length === 1) texts = [texts.join('\n\n')];
+    else if (texts.length !== refs.length) texts = (await Promise.all(refs.map((r) => ask([r])))).map((t) => t.join('\n\n'));
+    if (!texts.every((t) => t.trim())) throw new Error('No text');
   } catch (e) {
     console.error('ESV API request failed', e);
+    return fail(502, 'The ESV service is not responding. Please try again later.');
   }
-  if (!text) return fail(502, 'The ESV service is not responding. Please try again later.');
 
-  const body: Passage = { version: 'ESV', reference: passage, paras: parseEsvText(text, parseReference(passage)), notice: NOTICE };
+  const paras = texts.map((t, i) => parseEsvText(t, refs[i]));
+  const body: Passage = { version: 'ESV', reference: passage, paras: assemble(sections, sections.map((s) => paras.splice(0, s.refs.length))), notice: NOTICE };
   return Response.json(body, { headers: { ...headers, 'cache-control': 'public, max-age=3600' } });
 };
 

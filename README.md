@@ -17,17 +17,50 @@ An open Bible on a stone desk, lit by a candle and turned to the current reading
 }
 ```
 
-Each reading stays open from its date until the next one begins, so weekly, daily and irregular plans all work. Passages can be a chapter (`Genesis 1`), a range (`Genesis 1-2`) or verses (`Genesis 1:1-2:3`). The desktop app fetches this file from the live site, so a new schedule needs a site deploy but not a new app.
+Each reading stays open from its date until the next one begins, so weekly, daily and irregular plans all work. The desktop app fetches this file from the live site, so a new schedule needs a site deploy but not a new app.
+
+A reading can be anything in the Bible, and several passages at once:
+
+| Passage | |
+| --- | --- |
+| `Genesis 1`, `Genesis 1-2`, `Jude` | Chapters |
+| `Genesis 1:1-2:3` | Verses |
+| `Isaiah 9:2-7; Psalm 23; John 1:1-5, 14` | Passages from different places, each under its own heading |
+
+After a semicolon the book may be left out if it is the same; after a comma, the chapter too. A reading can have a name, shown in place of a long list: `{ "date": "2028-01-07", "title": "The Light of the World", "passage": "Isaiah 9:2-7; John 1:1-5, 14" }`.
 
 `podcast` is the YouTube playlist behind the "Watch the podcast" button; while it is empty the button is hidden. To send one week straight to its episode, give that reading its own link: `{ "date": "2027-01-01", "passage": "Genesis 1", "podcast": "https://youtu.be/..." }`.
 
-To generate one chapter every N days: `node scripts/make-schedule.mjs Genesis 2027-01-01 7`
+`scripts/make-schedule.mjs` works out the dates:
 
-To add another book: `node scripts/import-kjv.mjs Exodus` for the KJV, and `node scripts/import-translations.mjs Exodus` for the ASV, BSB and Tanakh.
+```bash
+node scripts/make-schedule.mjs Genesis 2027-01-01 7    # a chapter every 7 days
+node scripts/make-schedule.mjs plan.txt 2028-01-07 7   # a list of your own
+npx vitest run tests/schedule.test.ts                  # check every passage exists
+```
 
-The Tanakh follows Hebrew verse numbering, so a few chapters break one verse earlier or later than in the others (Genesis 31:55 is 32:1).
+The list has one reading on each line, with an optional name before a bar:
 
-To preview another day: add `?date=2027-03-05` to the address. The window follows the reader's own clock; `?time=17:30` previews another hour.
+```
+The Light of the World | Isaiah 9:2-7; John 1:1-5, 14
+Psalm 23
+```
+
+Readings before the start date are kept, so a new year can be added at any time and anyone behind keeps their place; pages won't turn into it before its day. The check also runs on every deploy: a mistyped passage stops the deploy, and the site stays as it was.
+
+## The Bible text
+
+The whole Bible is included in the KJV, ASV and BSB, and the Old Testament in the Tanakh (JPS 1917), all in the public domain. The Tanakh is only offered for readings wholly from the Old Testament. The ASV and BSB leave out 16 New Testament verses found in the KJV, such as Acts 8:37.
+
+The Tanakh's own Hebrew chapter and verse numbers are changed to the English ones, so a reference means the same text in every translation (Hebrew Bibles call Genesis 31:55 32:1).
+
+`node scripts/import-bible.mjs` rebuilds all of it from the sources.
+
+## Places and previews
+
+The app remembers each reader's place, on their own device. Turning past the last page goes on to the next reading in order, as far as the current one; only the reading plan can go beyond it. Someone who has fallen behind stays where they were and catches up from there. A new reader starts at the current reading.
+
+To preview another day: add `?date=2027-03-05` to the address. The window follows the reader's own clock; `?time=17:30` previews another hour. Previews neither use nor change the saved place.
 
 ## ESV setup
 

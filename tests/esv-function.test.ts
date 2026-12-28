@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import schedule from '../public/content/schedule.json';
 import esv from '../netlify/functions/esv.mts';
 
 const call = (passage: string, origin?: string) => esv(new Request(`https://x.test/api/esv?passage=${encodeURIComponent(passage)}`, { headers: origin ? { origin } : {} }));
@@ -36,6 +37,25 @@ describe('ESV function', () => {
     expect(body.paras).toHaveLength(2);
     expect(body.notice).toMatch(/Crossway/);
     expect((await call('Genesis 1', 'https://evil.test')).headers.get('access-control-allow-origin')).toBeNull();
+  });
+  it('serves a reading of several passages, asking singly if they come back merged', async () => {
+    vi.stubEnv('ESV_API_KEY', 'k');
+    const reading = 'Isaiah 9:6; John 1:1-2, 14';
+    schedule.readings.push({ date: '2099-01-01', passage: reading });
+    const asked: string[] = [];
+    const answer = (merge: boolean) => async (url: string) => {
+      const q = new URL(url).searchParams.get('q')!;
+      asked.push(q);
+      const parts = q.split(';').map((r) => `  [${r.split(':')[1].split('-')[0]}] ${r}`);
+      return Response.json({ passages: merge ? [parts.join('\n\n')] : parts });
+    };
+    for (const merge of [false, true]) {
+      vi.stubGlobal('fetch', answer(merge));
+      const { paras } = await (await call(reading)).json();
+      expect(paras.map((p: { kind: string; text?: string; items?: unknown[] }) => p.text ?? (p.items![1] as { t: string }).t.trim())).toEqual(['Isaiah 9:6', 'Isaiah 9:6', 'John 1:1-2, 14', 'John 1:1-2', 'John 1:14']);
+    }
+    schedule.readings.pop();
+    expect(asked).toEqual(['Isaiah 9:6;John 1:1-2;John 1:14', 'Isaiah 9:6;John 1:1-2;John 1:14', 'Isaiah 9:6', 'John 1:1-2', 'John 1:14']);
   });
   it('hides upstream failures', async () => {
     vi.stubEnv('ESV_API_KEY', 'k');

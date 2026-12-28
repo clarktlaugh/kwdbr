@@ -1,6 +1,6 @@
 import { storedPassage, type StoredBook, type Passage, type Version } from './passage';
-import { bookSlug, parseReference } from './reference';
-import { validateSchedule, type Schedule } from './schedule';
+import { bookSlug } from './reference';
+import { validateSchedule, type Reading, type Schedule } from './schedule';
 
 export const isNative = '__TAURI_INTERNALS__' in window;
 
@@ -70,8 +70,7 @@ async function loadEsv(reference: string): Promise<Passage> {
   return passage;
 }
 
-export async function loadPassage(version: Version, reference: string): Promise<Passage> {
-  if (version === 'ESV') return loadEsv(reference);
-  const ref = parseReference(reference);
-  return storedPassage(version, await loadBook(version, ref.book), ref, reference);
+export async function loadPassage(version: Version, { passage: reference, title }: Reading): Promise<Passage> {
+  const passage = version === 'ESV' ? await loadEsv(reference) : await storedPassage(version, reference, loadBook);
+  return { ...passage, title };
 }

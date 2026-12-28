@@ -4,10 +4,12 @@ import '@fontsource/eb-garamond/latin-600.css';
 import '@fontsource/im-fell-english-sc/latin-400.css';
 import './style.css';
 import { isNative, loadPassage, loadSchedule } from './content/load';
-import { VERSIONS, type Passage, type Version } from './content/passage';
+import { hasItems, offered, VERSIONS, type Passage, type Version } from './content/passage';
 import { currentIndex, dateLabel, localDate, podcastFor, startsLabel, type Schedule } from './content/schedule';
 import { PageTextures } from './pages';
 import { Desk } from './scene/desk';
+import type { Marker } from './scene/ribbon';
+import { loadPlace, locate, mayPass, resume, savePlace, type Place } from './place';
 import { FONT, loadSettings, saveSettings, storage } from './settings';
 import { BODY, pageOfWord, typeset, type Page } from './typeset';
 
@@ -21,15 +23,12 @@ let passage: Passage | null = null;
 let pages: Page[] = [];
 let page = 0; // in two-page view this is always the left-hand page
 let word = 0; // first word in view, so a change of size keeps the reader's place
+let done = false; // the end of this reading has been open in front of the reader
 let busy = false;
 let request = 0;
 
 const canvas = $<HTMLCanvasElement>('scene');
 const desk = new Desk(canvas);
-const textures = new PageTextures(desk.renderer);
-/** One page at a time, the text is set to fill the screen; until you lean in, the book lies open at an ordinary spread. */
-const lying = new PageTextures(desk.renderer);
-let lyingAt = 0;
 if (import.meta.env.DEV) Object.assign(window, { desk, beginTurn: (d: 1 | -1) => beginTurn(d) });
 
 // ------------------------------------------------------------------ typesetting
@@ -39,47 +38,132 @@ const measure = (text: string, font: string) => {
   return ctx.measureText(text).width;
 };
 
+/** A reading, typeset for this window. */
+interface Chapter {
+  index: number;
+  passage: Passage;
+  pages: Page[];
+  textures: PageTextures;
+  /** One page at a time, the text is set to fill the screen; until you lean in, the book lies open at an ordinary spread. */
+  spreads: Page[];
+  lying: PageTextures;
+}
+
+function compose(index: number, text: Passage): Chapter {
+  const unit = desk.pxPerUnit;
+  const c: Chapter = {
+    index,
+    passage: text,
+    pages: typeset(text, Math.min(110, settings.fontSize / unit), measure, desk.single ? desk.frame : undefined),
+    textures: new PageTextures(desk.renderer),
+    spreads: desk.single ? typeset(text, 44, measure) : [],
+    lying: new PageTextures(desk.renderer),
+  };
+  c.textures.reset(c.pages, unit);
+  c.lying.reset(c.spreads, unit);
+  return c;
+}
+
+const discard = (c: Chapter) => {
+  c.textures.reset([], 1);
+  c.lying.reset([], 1);
+};
+
+let chapter: Chapter | null = null;
+/** The readings before and after, made ready while the reader is at that end of this one. */
+let near: { [dir in 1 | -1]?: Chapter } = {};
+
+/** Makes a chapter the one being read. */
+function adopt(next: Chapter): void {
+  const old = [chapter, near[1], near[-1]].filter((c) => c && c !== next) as Chapter[];
+  setTimeout(() => old.forEach(discard), 2000); // the last page may still be fading out
+  near = {};
+  chapter = next;
+  ({ index: reading, passage, pages } = next);
+}
+
 function layout(): void {
   if (!passage) return;
-  const unit = desk.pxPerUnit;
-  pages = typeset(passage, Math.min(110, settings.fontSize / unit), measure, desk.single ? desk.frame : undefined);
-  textures.reset(pages, unit);
-  if (desk.single) {
-    const spreads = typeset(passage, 44, measure);
-    lying.reset(spreads, unit);
-    lyingAt = pageOfWord(spreads, word);
-    lyingAt -= lyingAt % 2;
-  }
+  adopt(compose(reading, passage));
   page = pageOfWord(pages, word);
   if (!desk.single) page -= page % 2;
+  if (!Number.isFinite(word)) word = pages[page].firstWord;
   show(true);
 }
 
+const isReading = () => document.body.classList.contains('reading');
+const atEdge = (dir: 1 | -1) => (dir > 0 ? page >= lastStart() : page <= 0);
+/** Turning on from here leads into the neighbouring reading. */
+const leadsOn = (dir: 1 | -1) => atEdge(dir) && mayPass(schedule, today, reading, dir);
 
-/** Opens the book at two pages. The ribbon lies on the right-hand side of the spread where the reading ends. */
-function open(left: number, right: number, glide = false): void {
-  const last = pages.length - 1;
+async function prepare(dir: 1 | -1): Promise<void> {
+  if (near[dir] || !leadsOn(dir)) return;
+  const from = chapter;
+  const index = reading + dir;
+  // If it cannot be had now, turning the page asks again and says why.
+  const text = await loadPassage(settings.version, schedule.readings[index]).catch(() => null);
+  if (!text || chapter !== from || near[dir] || !leadsOn(dir)) return;
+  const c = (near[dir] = compose(index, text));
+  const first = dir > 0 ? 0 : startOfLast(c.pages);
+  c.textures.get(first);
+  if (!desk.single) c.textures.get(first + 1);
+}
+
+function prepareBoth(): void {
+  void prepare(1);
+  void prepare(-1);
+}
+
+/** The ribbon lies on the right-hand side of the spread where the reading ends. */
+function marker(of: Page[], right: number): Marker {
+  const last = of.length - 1;
   const marked = last - (last % 2) + 1;
-  desk.setPages(textures.get(left), textures.get(right), { open: right === marked, end: pages[last].end, under: Math.max(0, (marked - right) / 2) }, glide);
+  return { open: right === marked, end: of[last].end, under: Math.max(0, (marked - right) / 2) };
+}
+
+/** Opens the book at two pages of this reading. */
+function open(left: number, right: number, glide = false): void {
+  const { textures } = chapter!;
+  desk.setPages(textures.get(left), textures.get(right), marker(pages, right), glide);
 }
 
 function show(glide = false, fade = false): void {
+  const { textures, lying, spreads } = chapter!;
   if (desk.single) {
-    const right = document.body.classList.contains('reading') ? textures.get(page) : lying.get(lyingAt + 1);
-    desk.setPages(lying.get(lyingAt), right, null, false, fade);
+    let at = pageOfWord(spreads, word);
+    at -= at % 2;
+    desk.setPages(lying.get(at), isReading() ? textures.get(page) : lying.get(at + 1), null, false, fade);
   } else open(page, page + 1, glide);
   controls();
-  setTimeout(() => !busy && textures.settle(page), 60);
+  remember();
+  setTimeout(() => {
+    if (busy || chapter?.textures !== textures) return;
+    textures.settle(page);
+    prepareBoth();
+  }, 60);
 }
 
-const lastStart = () => (desk.single ? pages.length - 1 : pages.length - 1 - ((pages.length - 1) % 2));
+/** Keeps the reader's place for next time. Looking at another day with ?date= leaves it alone. */
+function remember(): void {
+  if (isReading()) done = atEdge(1);
+  $('open').textContent = word > 0 ? 'Continue the reading' : 'Open the reading';
+  if (!pretend) savePlace(storage(), place());
+}
+
+function place(): Place {
+  const { date, passage: reference } = schedule.readings[reading];
+  return { date, passage: reference, word, done, day: today };
+}
+
+const startOfLast = (of: Page[]) => (desk.single ? of.length - 1 : of.length - 1 - ((of.length - 1) % 2));
+const lastStart = () => startOfLast(pages);
 
 function controls(): void {
   const total = pages.length;
   const both = !desk.single && page + 1 < total;
   $('folio').textContent = total ? `${page + 1}${both ? `–${page + 2}` : ''} of ${total}` : '';
-  $<HTMLButtonElement>('prev').disabled = page <= 0;
-  $<HTMLButtonElement>('next').disabled = page >= lastStart();
+  $<HTMLButtonElement>('prev').disabled = atEdge(-1) && !leadsOn(-1);
+  $<HTMLButtonElement>('next').disabled = atEdge(1) && !leadsOn(1);
   $('size').textContent = String(settings.fontSize);
   $<HTMLButtonElement>('smaller').disabled = settings.fontSize <= FONT.min;
   $<HTMLButtonElement>('larger').disabled = settings.fontSize >= FONT.max;
@@ -87,59 +171,85 @@ function controls(): void {
 }
 
 // ------------------------------------------------------------------ turning
-interface Turn { dir: 1 | -1; target: number; t: number }
+interface Turn { dir: 1 | -1; target: number; t: number; into?: Chapter }
 let leaf: Turn | null = null;
 
-/** The page one step away, or null at either end. */
-function pageBeyond(dir: 1 | -1): number | null {
-  const target = page + (desk.single ? dir : dir * 2);
-  return target < 0 || target > lastStart() ? null : target;
-}
-
-/** Picks up a leaf. Returns null when there is nothing that way. */
+/** Picks up a leaf. Returns null when there is nothing that way, or the next reading is not to hand yet. */
 function beginTurn(dir: 1 | -1): Turn | null {
   if (busy) return null;
-  const target = pageBeyond(dir);
-  if (target === null) return null;
-  const s = page;
+  const into = atEdge(dir) ? near[dir] : undefined;
+  if (atEdge(dir) && !into) return null;
+  const { textures } = chapter!;
+  const there = into ?? chapter!;
+  const target = !into ? page + dir * 2 : dir > 0 ? 0 : startOfLast(into.pages);
   busy = true;
   if (dir > 0) {
-    desk.lift(textures.get(s + 1), textures.get(s + 2), 0);
-    open(s, s + 3);
+    desk.lift(textures.get(page + 1), there.textures.get(target), 0);
+    desk.setPages(textures.get(page), there.textures.get(target + 1), marker(there.pages, target + 1), false);
   } else {
-    desk.lift(textures.get(s - 1), textures.get(s), 1);
-    open(s - 2, s + 1);
+    desk.lift(there.textures.get(target + 1), textures.get(page), 1);
+    // Until the leaf comes down, the ribbon is still under it.
+    const m = marker(there.pages, target + 1);
+    desk.setPages(there.textures.get(target), textures.get(page + 1), into ? { ...m, open: false, under: 1 } : marker(pages, page + 1), false);
   }
-  return { dir, target, t: dir > 0 ? 0 : 1 };
+  return { dir, target, t: dir > 0 ? 0 : 1, into };
+}
+
+/** Moves the reader to a page, of this reading or the one next to it. */
+function goTo(target: number, into?: Chapter): void {
+  if (into) {
+    adopt(into);
+    done = false;
+    describe();
+    sayVersion(settings.version);
+  }
+  page = target;
+  word = pages[page].firstWord;
 }
 
 function finishTurn(turn: Turn, commit: boolean): void {
   const end = commit === turn.dir > 0 ? 1 : 0;
   if (commit) {
-    page = turn.target;
-    word = pages[page].firstWord;
+    goTo(turn.target, turn.into);
     controls();
+    remember();
   }
   desk.releaseSheet(turn.t, end, () => {
     busy = false;
     if (relayout) {
       relayout = false;
       layout();
-    } else show();
+    } else show(commit && !!turn.into);
   });
 }
 
 function turn(dir: 1 | -1): void {
+  if (busy) return;
+  const into = near[dir];
+  if (atEdge(dir) && !into) {
+    if (leadsOn(dir)) void openReading(reading + dir, { word: dir > 0 ? 0 : Infinity });
+    return;
+  }
   if (desk.single) {
-    const target = busy ? null : pageBeyond(dir);
-    if (target === null) return;
-    page = target;
-    word = pages[page].firstWord;
+    if (atEdge(dir)) goTo(dir > 0 ? 0 : startOfLast(into!.pages), into);
+    else goTo(page + dir);
     show(false, true);
     return;
   }
-  const t = beginTurn(dir);
-  if (t) finishTurn(t, true);
+  const go = () => {
+    const t = beginTurn(dir);
+    if (t) finishTurn(t, true);
+  };
+  if (dir > 0 && atEdge(1)) {
+    // Draw the ribbon back between the leaves before turning on past it.
+    busy = true;
+    const { textures } = chapter!;
+    desk.setPages(textures.get(page), textures.get(page + 1), { ...marker(pages, page + 1), open: false, under: 1 }, true);
+    setTimeout(() => {
+      busy = false;
+      go();
+    }, 480);
+  } else go();
 }
 
 let relayout = false;
@@ -159,27 +269,53 @@ function toast(message: string): void {
 
 function mirrorText(p: Passage): void {
   const nodes = p.paras.map((para) => {
-    const el = document.createElement(para.kind === 'chapter' ? 'h2' : 'p');
-    el.textContent = para.kind === 'chapter' ? `Chapter ${para.n}` : para.items.map((it) => ('v' in it ? `${it.v} ` : it.t)).join('');
+    const el = document.createElement(hasItems(para) ? 'p' : 'h2');
+    if (para.kind === 'chapter') el.textContent = para.label ?? `Chapter ${para.n}`;
+    else if (para.kind === 'heading') el.textContent = para.text;
+    else el.textContent = para.items.map((it) => ('v' in it ? `${it.v} ` : it.t)).join('');
     return el;
   });
   if (p.notice) nodes.push(Object.assign(document.createElement('p'), { textContent: p.notice }));
   $('text').replaceChildren(...nodes);
 }
 
-async function openReading(index: number, version: Version = settings.version, keepPage = false): Promise<void> {
+/** Puts the name, dates and text of the reading everywhere outside the book itself. */
+function describe(): void {
+  const { passage: reference, title, date } = schedule.readings[reading];
+  mirrorText(passage!);
+  const choices = Object.entries(VERSIONS).filter(([id]) => offered(id as Version, reference));
+  $('version').replaceChildren(...choices.map(([id, { short, name }]) => Object.assign(new Option(short, id), { title: name })));
+  $<HTMLSelectElement>('version').value = passage!.version;
+  $('desk-title').textContent = title ?? reference;
+  $('desk-title').classList.toggle('long', (title ?? reference).length > 36);
+  $('desk-passages').textContent = title ? reference : '';
+  $('desk-date').textContent = today < date && reading === 0 ? startsLabel(date) : dateLabel(schedule, reading);
+  const podcast = podcastFor(schedule, reading);
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('.podcast')) {
+    a.hidden = !podcast;
+    if (podcast) a.href = podcast;
+  }
+  document.title = `${title ?? reference} · Daily Bible Reading`;
+}
+
+/** Someone reading the Tanakh gets the KJV for the New Testament, and the Tanakh again after it. */
+function sayVersion(asked: Version): void {
+  if (!offered(asked, passage!.reference)) toast('The Tanakh has no New Testament. Showing the KJV.');
+}
+
+async function openReading(index: number, at: { word?: number; done?: boolean } = {}, version: Version = settings.version): Promise<void> {
   const mine = ++request;
   const { passage: reference } = schedule.readings[index];
   let next: Passage;
   try {
-    next = await loadPassage(version, reference);
+    next = await loadPassage(version, schedule.readings[index]);
   } catch (e) {
     if (mine !== request) return;
     const message = e instanceof Error ? e.message : String(e);
     if (version !== 'KJV') {
       if (version !== 'ESV') console.error(e);
       toast(`${version === 'ESV' ? message : `${reference} is not available in the ${VERSIONS[version].name}.`} Showing the KJV.`);
-      return openReading(index, 'KJV', keepPage);
+      return openReading(index, at, 'KJV');
     }
     console.error(e);
     toast(`${reference} could not be loaded.`);
@@ -188,34 +324,32 @@ async function openReading(index: number, version: Version = settings.version, k
   if (mine !== request) return;
   reading = index;
   passage = next;
-  if (!keepPage) word = 0;
-  mirrorText(next);
-  $('desk-title').textContent = reference;
-  $('desk-date').textContent = today < schedule.readings[0].date && index === 0 ? startsLabel(schedule.readings[0].date) : dateLabel(schedule, index);
-  const podcast = podcastFor(schedule, index);
-  for (const a of document.querySelectorAll<HTMLAnchorElement>('.podcast')) {
-    a.hidden = !podcast;
-    if (podcast) a.href = podcast;
-  }
-  document.title = `${reference} · Daily Bible Reading`;
+  word = at.word ?? 0;
+  done = at.done ?? false;
+  describe();
+  sayVersion(version);
   requestLayout();
 }
 
 function renderPlan(): void {
   const current = currentIndex(schedule, today);
+  const due = today >= schedule.readings[current].date;
   $('plan-list').replaceChildren(
     ...schedule.readings.map((r, i) => {
       const li = document.createElement('li');
       const b = document.createElement('button');
       const when = document.createElement('span');
-      when.textContent = dateLabel(schedule, i);
-      b.append(r.passage, when);
+      when.textContent = [i === reading && 'Your place', i === current && due && 'Current', dateLabel(schedule, i)].filter(Boolean).join(' · ');
+      li.classList.toggle('here', i === reading);
+      const name = document.createElement('b');
+      name.textContent = r.title ?? r.passage;
+      b.append(name, ...(r.title ? [Object.assign(document.createElement('i'), { textContent: r.passage })] : []), when);
       b.onclick = () => {
         $<HTMLDialogElement>('plan').close();
         void openReading(i);
         zoomTo(1);
       };
-      if (i === current && today >= r.date) li.setAttribute('aria-current', 'date');
+      if (i === current && due) li.setAttribute('aria-current', 'date');
       li.append(b);
       return li;
     }),
@@ -227,7 +361,9 @@ function zoomTo(z: 0 | 1): void {
   desk.zoomTarget = z;
   const changed = document.body.classList.contains('reading') !== (z === 1);
   document.body.classList.toggle('reading', z === 1);
-  if (changed && desk.single && pages.length) show(false, true);
+  if (!changed || !chapter || busy) return;
+  if (desk.single) show(false, true);
+  else remember();
   $('bar').inert = z === 0;
 }
 
@@ -354,18 +490,18 @@ $('next').onclick = () => turn(1);
 $('smaller').onclick = () => resizeText(-1);
 $('larger').onclick = () => resizeText(1);
 const picker = $<HTMLSelectElement>('version');
-picker.replaceChildren(...Object.entries(VERSIONS).map(([id, { short, name }]) => Object.assign(new Option(short, id), { title: name })));
 picker.onchange = () => {
   settings.version = picker.value as Version;
   saveSettings(storage(), settings);
-  void openReading(reading);
+  void openReading(reading, { word, done }); // translations run close enough in length to keep the place
   picker.blur(); // so the arrow keys go back to turning pages
 };
 for (const b of document.querySelectorAll<HTMLElement>('[data-dialog]'))
   b.onclick = () => {
     const d = $<HTMLDialogElement>(b.dataset.dialog!);
+    if (d.id === 'plan') renderPlan();
     d.showModal();
-    d.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' });
+    d.querySelector('.here')?.scrollIntoView({ block: 'center' });
   };
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => e.target === d && d.close());
 
@@ -390,24 +526,43 @@ if (pretend || hour) {
   };
 }
 
+let checking = false;
+/** When the date changes, does what opening the app afresh would do, but never moves a page that is being read. */
+async function newDay(): Promise<void> {
+  if (checking || busy || now() === today) return;
+  checking = true;
+  const fresh = await loadSchedule().catch(() => schedule); // it may have changed, or gained a podcast
+  checking = false;
+  if (busy) return; // in the middle of a turn; the next check will do
+  const mine = place();
+  schedule = fresh;
+  today = now();
+  const index = locate(schedule, mine);
+  if (index < 0 || !isReading()) {
+    // Another window may have been read in since, so go by the place it saved.
+    const { index: to, ...at } = resume(schedule, today, loadPlace(storage()) ?? mine);
+    if (to !== index || at.word !== word) return openReading(to, at);
+  }
+  reading = chapter!.index = index;
+  describe();
+  if ($<HTMLDialogElement>('plan').open) renderPlan();
+  controls();
+  prepareBoth();
+}
+
 async function start(): Promise<void> {
   if (isNative) $('apps-link').remove();
   const fonts = [`500 20px ${BODY}`, `italic 500 20px ${BODY}`, `600 20px ${BODY}`, '20px "IM Fell English SC"'].map((f) => document.fonts.load(f));
   const [plan] = await Promise.all([loadSchedule(), desk.load(), ...fonts]);
   schedule = plan;
   today = now();
-  renderPlan();
-  await openReading(currentIndex(schedule, today));
+  const { index, ...at } = resume(schedule, today, pretend ? null : loadPlace(storage()));
+  await openReading(index, at);
   document.body.classList.remove('loading');
-  // Left open overnight, move to the new reading when its day comes.
-  setInterval(() => {
-    if (now() === today) return;
-    const before = currentIndex(schedule, today);
-    today = now();
-    renderPlan();
-    const after = currentIndex(schedule, today);
-    if (after !== before && reading === before) void openReading(after);
-  }, 60_000);
+  // The app may be left open for months, or asleep for days.
+  setInterval(newDay, 60_000);
+  addEventListener('focus', newDay);
+  document.addEventListener('visibilitychange', () => document.hidden || newDay());
 }
 
 start().catch((e) => {

@@ -261,7 +261,8 @@ export class Desk {
   private draw(now: number): void {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    this.time += dt;
+    // Kept small for the flame: shaders lose the fractions of large numbers, and the app may run for months.
+    this.time = (this.time + dt) % 3600;
 
     const follow = (rate: number) => (reduced.matches ? 1 : 1 - Math.exp(-dt * rate));
     this.zoom += (this.zoomTarget - this.zoom) * follow(3.2);
@@ -289,7 +290,7 @@ export class Desk {
       this.hourChecked = now;
       this.setHour();
     }
-    this.sky.material.uniforms.uTime.value = this.time;
+    this.sky.material.uniforms.uTime.value = now / 1000; // slow enough not to mind, and clouds must not jump
     const a = this.deskPose();
     const b = this.readingPose();
     const z = ease(THREE.MathUtils.clamp(this.zoom, 0, 1));

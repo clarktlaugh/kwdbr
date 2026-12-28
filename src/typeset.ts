@@ -1,3 +1,4 @@
+import { parseSections } from './content/reference';
 import { VERSIONS, type Item, type Passage } from './content/passage';
 
 /** Page geometry in page units (1000 × 1400 = the 2.0 × 2.8 paper). */
@@ -66,7 +67,7 @@ export function typeset(p: Passage, size: number, measure: Measure, frame?: Fram
     return w > max ? (px * max) / w : px;
   };
 
-  const words = (items: Item[]): Word[] => {
+  const words = (items: Item[], slanted = false): Word[] => {
     const out: Word[] = [];
     let cur: Word | null = null;
     const add = (text: string, font: string, color: string, dy = 0) => {
@@ -91,7 +92,7 @@ export function typeset(p: Passage, size: number, measure: Measure, frame?: Fram
           // A verse number stays glued to the word that follows it.
           if ((cur as Word | null)?.runs.every((r) => r.dy)) continue;
           flush();
-        } else add(part, it.i ? italic : roman, INK);
+        } else add(part, !it.i === slanted ? italic : roman, INK);
       }
     }
     flush();
@@ -136,26 +137,33 @@ export function typeset(p: Passage, size: number, measure: Measure, frame?: Fram
   };
 
   newPage();
-  const book = p.reference.replace(/\s\d.*$/, '');
-  const titleSize = fitted(book, 104);
-  centred(book, `${titleSize}px ${DISPLAY}`, INK, y + 74);
+  const books = new Set(parseSections(p.reference).map((s) => s.refs[0].book));
+  const title = p.title ?? (books.size > 1 ? 'Readings' : [...books][0]);
+  const titleSize = fitted(title, 104);
+  centred(title, `${titleSize}px ${DISPLAY}`, INK, y + 74);
   y += 120;
 
-  let opening = false;
+  let opening = true;
   for (const para of p.paras) {
-    if (para.kind === 'chapter') {
-      const h = Math.max(38, size * 1.15);
+    if (para.kind === 'chapter' || para.kind === 'heading') {
+      const text = para.kind === 'heading' ? para.text : (para.label ?? `Chapter ${para.n}`);
+      const h = fitted(text, Math.max(38, size * 1.15));
       if (y + h * 1.6 + lh * 3 > bottom) newPage();
       if (y > top + 130) y += h * 0.5;
-      centred(`Chapter ${para.n}`, `${h}px ${DISPLAY}`, RUBRIC, y + h * 0.8);
+      centred(text, `${h}px ${DISPLAY}`, RUBRIC, y + h * 0.8);
       y += h * 1.5;
       opening = true;
       continue;
     }
+    if (para.kind === 'title') {
+      setWords(words(para.items, true), 0, 0, false);
+      y += lh * 0.25;
+      continue;
+    }
     let items = para.items;
     let cap = 0;
-    if (opening && para.kind !== 'poetry') {
-      // Drop cap, taking the place of the first verse's number.
+    if (opening && para.kind !== 'poetry' && 'v' in items[0] && items[0].v === 1) {
+      // Drop cap, taking the place of the number 1.
       const first = items.findIndex((it) => 't' in it);
       const it = items[first] as { t: string } | undefined;
       const m = it && /^(¶\s*)?([“‘"']?\p{L})(.*)$/su.exec(it.t);
@@ -197,7 +205,10 @@ export function typeset(p: Passage, size: number, measure: Measure, frame?: Fram
     const x0 = margin(i);
     const mid = (text: string, font: string) => x0 + (width - measure(text, font)) / 2;
     const head = `30px ${DISPLAY}`;
-    const text = isLeft(i) && !frame ? p.reference : `${p.reference} · ${VERSIONS[p.version].short}`;
+    const name = p.title ?? p.reference;
+    const edition = isLeft(i) && !frame ? '' : ` · ${VERSIONS[p.version].short}`;
+    let text = name + edition;
+    for (let n = name.length; measure(text, head) > width; ) text = `${name.slice(0, --n).replace(/[\s;,]+$/, '')}…${edition}`;
     if (i > 0) pg.glyphs.push({ text, font: head, color: '#5a3a22', x: mid(text, head), y: top - 40 });
     if (frame) return;
     const folio = `500 26px ${BODY}`;
