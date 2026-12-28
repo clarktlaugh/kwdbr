@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assemble, hasItems, italicRuns, offered, parseEsvText, type Para, type Passage, type StoredBook, type Version } from '../src/content/passage';
+import { hasItems, italicRuns, offered, parseEsvText, type Para, type Passage, type StoredBook, type Version } from '../src/content/passage';
 import { BOOKS, formatReference, parseReference, parseSections, singly } from '../src/content/reference';
 import { currentIndex, dateLabel, localDate, podcastFor, validateSchedule } from '../src/content/schedule';
 import { book, json, read } from './books';
