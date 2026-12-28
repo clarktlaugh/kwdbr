@@ -4,7 +4,7 @@ import '@fontsource/eb-garamond/latin-600.css';
 import '@fontsource/im-fell-english-sc/latin-400.css';
 import './style.css';
 import { isNative, loadPassage, loadSchedule } from './content/load';
-import { VERSIONS, type Passage, type Version } from './content/passage';
+import { hasItems, offered, VERSIONS, type Passage, type Version } from './content/passage';
 import { currentIndex, dateLabel, localDate, podcastFor, startsLabel, type Schedule } from './content/schedule';
 import { PageTextures } from './pages';
 import { Desk } from './scene/desk';
@@ -101,7 +101,7 @@ async function prepare(dir: 1 | -1): Promise<void> {
   const from = chapter;
   const index = reading + dir;
   // If it cannot be had now, turning the page asks again and says why.
-  const text = await loadPassage(settings.version, schedule.readings[index].passage).catch(() => null);
+  const text = await loadPassage(settings.version, schedule.readings[index]).catch(() => null);
   if (!text || chapter !== from || near[dir] || !leadsOn(dir)) return;
   const c = (near[dir] = compose(index, text));
   const first = dir > 0 ? 0 : startOfLast(c.pages);
@@ -201,6 +201,7 @@ function goTo(target: number, into?: Chapter): void {
     adopt(into);
     done = false;
     describe();
+    sayVersion(settings.version);
   }
   page = target;
   word = pages[page].firstWord;
@@ -268,8 +269,10 @@ function toast(message: string): void {
 
 function mirrorText(p: Passage): void {
   const nodes = p.paras.map((para) => {
-    const el = document.createElement(para.kind === 'chapter' ? 'h2' : 'p');
-    el.textContent = para.kind === 'chapter' ? `Chapter ${para.n}` : para.items.map((it) => ('v' in it ? `${it.v} ` : it.t)).join('');
+    const el = document.createElement(hasItems(para) ? 'p' : 'h2');
+    if (para.kind === 'chapter') el.textContent = para.label ?? `Chapter ${para.n}`;
+    else if (para.kind === 'heading') el.textContent = para.text;
+    else el.textContent = para.items.map((it) => ('v' in it ? `${it.v} ` : it.t)).join('');
     return el;
   });
   if (p.notice) nodes.push(Object.assign(document.createElement('p'), { textContent: p.notice }));
@@ -278,16 +281,26 @@ function mirrorText(p: Passage): void {
 
 /** Puts the name, dates and text of the reading everywhere outside the book itself. */
 function describe(): void {
-  const { passage: reference, date } = schedule.readings[reading];
+  const { passage: reference, title, date } = schedule.readings[reading];
   mirrorText(passage!);
-  $('desk-title').textContent = reference;
+  const choices = Object.entries(VERSIONS).filter(([id]) => offered(id as Version, reference));
+  $('version').replaceChildren(...choices.map(([id, { short, name }]) => Object.assign(new Option(short, id), { title: name })));
+  $<HTMLSelectElement>('version').value = passage!.version;
+  $('desk-title').textContent = title ?? reference;
+  $('desk-title').classList.toggle('long', (title ?? reference).length > 36);
+  $('desk-passages').textContent = title ? reference : '';
   $('desk-date').textContent = today < date && reading === 0 ? startsLabel(date) : dateLabel(schedule, reading);
   const podcast = podcastFor(schedule, reading);
   for (const a of document.querySelectorAll<HTMLAnchorElement>('.podcast')) {
     a.hidden = !podcast;
     if (podcast) a.href = podcast;
   }
-  document.title = `${reference} · Daily Bible Reading`;
+  document.title = `${title ?? reference} · Daily Bible Reading`;
+}
+
+/** Someone reading the Tanakh gets the KJV for the New Testament, and the Tanakh again after it. */
+function sayVersion(asked: Version): void {
+  if (!offered(asked, passage!.reference)) toast('The Tanakh has no New Testament. Showing the KJV.');
 }
 
 async function openReading(index: number, at: { word?: number; done?: boolean } = {}, version: Version = settings.version): Promise<void> {
@@ -295,7 +308,7 @@ async function openReading(index: number, at: { word?: number; done?: boolean } 
   const { passage: reference } = schedule.readings[index];
   let next: Passage;
   try {
-    next = await loadPassage(version, reference);
+    next = await loadPassage(version, schedule.readings[index]);
   } catch (e) {
     if (mine !== request) return;
     const message = e instanceof Error ? e.message : String(e);
@@ -314,6 +327,7 @@ async function openReading(index: number, at: { word?: number; done?: boolean } 
   word = at.word ?? 0;
   done = at.done ?? false;
   describe();
+  sayVersion(version);
   requestLayout();
 }
 
@@ -328,8 +342,8 @@ function renderPlan(): void {
       when.textContent = [i === reading && 'Your place', i === current && due && 'Current', dateLabel(schedule, i)].filter(Boolean).join(' · ');
       li.classList.toggle('here', i === reading);
       const name = document.createElement('b');
-      name.textContent = r.passage;
-      b.append(name, when);
+      name.textContent = r.title ?? r.passage;
+      b.append(name, ...(r.title ? [Object.assign(document.createElement('i'), { textContent: r.passage })] : []), when);
       b.onclick = () => {
         $<HTMLDialogElement>('plan').close();
         void openReading(i);
@@ -476,7 +490,6 @@ $('next').onclick = () => turn(1);
 $('smaller').onclick = () => resizeText(-1);
 $('larger').onclick = () => resizeText(1);
 const picker = $<HTMLSelectElement>('version');
-picker.replaceChildren(...Object.entries(VERSIONS).map(([id, { short, name }]) => Object.assign(new Option(short, id), { title: name })));
 picker.onchange = () => {
   settings.version = picker.value as Version;
   saveSettings(storage(), settings);

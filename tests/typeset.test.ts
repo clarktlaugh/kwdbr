@@ -1,20 +1,18 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { storedPassage } from '../src/content/passage';
-import { parseReference } from '../src/content/reference';
+import { hasItems } from '../src/content/passage';
+import { read } from './books';
 import { FONT, loadSettings, saveSettings } from '../src/settings';
 import { PAGE, pageOfWord, typeset } from '../src/typeset';
 import { crossing, HALF } from '../src/scene/ribbon';
 
-const genesis = JSON.parse(readFileSync(new URL('../public/content/kjv/genesis.json', import.meta.url), 'utf8'));
 const measure = (t: string, font: string) => t.length * Number(/([\d.]+)px/.exec(font)![1]) * 0.42;
-const passage = (n: number) => storedPassage('KJV', genesis, parseReference(`Genesis ${n}`), `Genesis ${n}`);
+const passage = (n: number) => read('KJV', `Genesis ${n}`);
 const squash = (s: string) => s.replace(/\s/g, '');
 
 describe('typesetting', () => {
-  it.each([22, 32, 60, 110])('keeps every word inside the page at size %i', (size) => {
+  it.each([22, 32, 60, 110])('keeps every word inside the page at size %i', async (size) => {
     for (const n of [1, 10, 24, 49]) {
-      const p = passage(n);
+      const p = await passage(n);
       const pages = typeset(p, size, measure);
       const body = pages.flatMap((pg) => pg.glyphs);
       for (const g of body) {
@@ -23,15 +21,15 @@ describe('typesetting', () => {
         expect(g.x + measure(g.text, g.font)).toBeLessThan(PAGE.w);
       }
       // Nothing lost: the drop cap replaces verse 1's number, all else must be present in order.
-      const want = squash(p.paras.flatMap((x) => (x.kind === 'chapter' ? [] : x.items.map((i) => ('v' in i ? (i.v === 1 ? '' : i.v) : i.t)))).join('')).replace('¶', '');
+      const want = squash(p.paras.flatMap((x) => (hasItems(x) ? x.items.map((i) => ('v' in i ? (i.v === 1 ? '' : i.v) : i.t)) : [])).join('')).replace('¶', '');
       const heads = new Set(['Genesis', `Chapter ${n}`, `Genesis ${n}`, `Genesis ${n} · KJV`]);
       const got = squash(pages.map((pg) => pg.glyphs.filter((g) => !heads.has(g.text) && g.y !== PAGE.h - 58).map((g) => g.text).join('')).join('')).replace('¶', '');
       expect(got).toBe(want);
     }
   });
-  it('keeps every page inside its frame when shown one at a time', () => {
+  it('keeps every page inside its frame when shown one at a time', async () => {
     const frame = { left: 350, right: 900, top: 150, bottom: 1220 };
-    const pages = typeset(passage(1), 32, measure, frame);
+    const pages = typeset(await passage(1), 32, measure, frame);
     expect(pages.length).toBeGreaterThan(2);
     for (const g of pages.flatMap((p) => p.glyphs)) {
       expect(g.x).toBeGreaterThanOrEqual(frame.left - 0.01);
@@ -40,9 +38,17 @@ describe('typesetting', () => {
     }
   });
 
-  it('keeps the place when the size changes', () => {
-    const small = typeset(passage(1), 24, measure);
-    const large = typeset(passage(1), 60, measure);
+  it('sets a reading of several passages, with its title, headings and every verse number', async () => {
+    const p = { ...(await read('KJV', 'Psalm 23; Isaiah 9:6-7; John 1:4-5, 14')), title: 'The Light of the World' };
+    const pages = typeset(p, 44, measure);
+    const seen = pages.flatMap((pg) => pg.glyphs.map((g) => g.text.trim()));
+    for (const t of ['The Light of the World', 'Psalm 23', 'Isaiah 9:6-7', 'John 1:4-5, 14', '6', '7', '4', '5', '14']) expect(seen).toContain(t);
+    const long = await read('KJV', Array.from({ length: 12 }, (_, i) => `Song of Solomon ${(i % 8) + 1}:1-2`).join('; '));
+    for (const g of typeset(long, 32, measure).flatMap((pg) => pg.glyphs)) expect(g.x + measure(g.text, g.font)).toBeLessThan(PAGE.w);
+  });
+  it('keeps the place when the size changes', async () => {
+    const small = typeset(await passage(1), 24, measure);
+    const large = typeset(await passage(1), 60, measure);
     expect(large.length).toBeGreaterThan(small.length);
     const i = pageOfWord(large, small[1].firstWord);
     expect(large[i].firstWord).toBeLessThanOrEqual(small[1].firstWord);

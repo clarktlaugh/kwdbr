@@ -1,9 +1,12 @@
-import { parseReference } from './reference';
+import { parseSections } from './reference';
 
 export interface Reading {
   /** First day of the reading, YYYY-MM-DD in the reader's own time zone. */
   date: string;
+  /** One passage or several: "Genesis 1", "Isaiah 9:2-7; John 1:1-5, 14". */
   passage: string;
+  /** A name for the reading, shown in place of a list of passages. */
+  title?: string;
   /** This reading's own episode; without one the playlist is used. */
   podcast?: string;
 }
@@ -34,7 +37,7 @@ export function validateSchedule(data: unknown): Schedule {
   if (!s || !Array.isArray(s.readings) || !s.readings.length) throw new Error('The schedule has no readings');
   for (const r of s.readings) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || Number.isNaN(Date.parse(r.date))) throw new Error(`Bad date in schedule: "${r.date}"`);
-    parseReference(r.passage);
+    parseSections(r.passage);
   }
   return { title: s.title ?? '', podcast: s.podcast, readings: [...s.readings].sort((a, b) => a.date.localeCompare(b.date)) };
 }
@@ -56,15 +59,19 @@ const parts = (iso: string) => {
 };
 const long = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 
-/** "January 1 – 7", "January 29 – February 4", or a single day for daily readings. */
+/** "January 1 – 7", "January 29 – February 4", or a single day for daily readings; with the year if the plan spans several. */
 export function dateLabel(s: Schedule, i: number): string {
   const start = parts(s.readings[i].date);
+  const years = s.readings[0].date.slice(0, 4) !== s.readings.at(-1)!.date.slice(0, 4);
+  const year = (d: Date) => (years ? `, ${d.getFullYear()}` : '');
   const next = s.readings[i + 1];
-  if (!next) return `From ${long(start)}`;
+  if (!next) return `From ${long(start)}${year(start)}`;
   const end = parts(next.date);
   end.setDate(end.getDate() - 1);
-  if (end <= start) return long(start);
-  return `${long(start)} – ${end.getMonth() === start.getMonth() ? end.getDate() : long(end)}`;
+  if (end <= start) return long(start) + year(start);
+  const sameYear = end.getFullYear() === start.getFullYear();
+  const until = sameYear && end.getMonth() === start.getMonth() ? end.getDate() : long(end);
+  return `${long(start)}${sameYear ? '' : year(start)} – ${until}${year(end)}`;
 }
 
 export function startsLabel(iso: string): string {
