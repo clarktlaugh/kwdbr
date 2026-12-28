@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { hasItems, italicRuns, offered, parseEsvText, type Para, type Passage, type StoredBook, type Version } from '../src/content/passage';
 import { BOOKS, formatReference, parseReference, parseSections, singly } from '../src/content/reference';
@@ -121,6 +122,23 @@ describe('other translations', () => {
       expect(outline((await read(v, 'Psalm 23')).paras).slice(0, 3)).toEqual(['Psalm 23', 'title', 1]);
       expect(outline((await read(v, 'Psalm 23:2-3')).paras)[1]).not.toBe('title');
     }
+  });
+  it('is, letter for letter, the text that was checked', () => {
+    // docs/bible-text.md describes the check. Change these only after a new import has been compared with its sources.
+    const checked = { KJV: '6ce9627f839b77d7', ASV: 'ad3a7c2ca2829224', BSB: '2feeb79201226c80', JPS: 'a7b18963c40ba581' };
+    for (const [v, hash] of Object.entries(checked)) {
+      const sum = createHash('sha256');
+      for (const name of BOOKS.slice(0, v === 'JPS' ? 39 : 66)) sum.update(JSON.stringify(book(v as Version, name)));
+      expect(sum.digest('hex').slice(0, 16), v).toBe(hash);
+    }
+  });
+  it('has no doubled stops, stray spaces or unpaired brackets', () => {
+    for (const v of ['KJV', 'ASV', 'JPS'] as Version[])
+      for (const name of BOOKS.slice(0, v === 'JPS' ? 39 : 66))
+        for (const verse of (book(v, name).chapters as string[][]).flat()) {
+          expect(verse).not.toMatch(/[,;:?!][’”]?\s*[.,;:]|[^.] ?\. ?\.$|\w [,.;:?!]|\s\s|[,;:?!] ’|\bhe LORD|\\/);
+          expect(verse.replace(/\[[^[\]]+\]/g, '')).not.toMatch(/[[\]]/);
+        }
   });
   it('keeps the wording of the 1917 Tanakh', () => {
     const text = JSON.stringify(json('jps/genesis.json'));

@@ -45,12 +45,13 @@ export const offered = (version: Version, reference: string) =>
 
 export const hasItems = (p: Para): p is Extract<Para, { items: Item[] }> => 'items' in p;
 
-/** Turns "darkness [was] upon" into roman and italic runs, as printed KJVs mark supplied words. */
+/** Turns "darkness [was] upon" into roman and italic runs, as printed KJVs mark supplied words. Brackets that are themselves printed are stored as ⟦ ⟧. */
 export function italicRuns(text: string): Item[] {
+  const printed = (t: string) => t.replace('⟦', '[').replace('⟧', ']');
   return text
     .split(/(\[[^\]]*\])/)
     .filter(Boolean)
-    .map((t) => (t.startsWith('[') ? { t: t.slice(1, -1), i: true } : { t }));
+    .map((t) => (t.startsWith('[') ? { t: printed(t.slice(1, -1)), i: true } : { t: printed(t) }));
 }
 
 /** Keeps only the wanted verses of a chapter set in paragraphs. */
