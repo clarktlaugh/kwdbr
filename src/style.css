@@ -11,6 +11,9 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: var(--ground); color: var(--ink); font: 500 18px/1.45 var(--body); }
+/* No pinching on phones: the text has its own size buttons. */
+@media (pointer: coarse) { html, body, dialog { touch-action: pan-x pan-y; } }
+
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: pointer; transition: opacity 1.4s ease; }
 .loading #scene { opacity: 0; }
 .reading #scene { cursor: default; }
