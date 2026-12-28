@@ -1,16 +1,22 @@
 // Import the public-domain KJV (1769), ASV, BSB and JPS 1917 (Tanakh) into public/content/<version>/<book>.json
 //   node scripts/import-bible.mjs [cache folder]
-// Behind a proxy, run with NODE_USE_ENV_PROXY=1. With a cache folder, downloads are kept and reused.
-// Words the translators supplied are kept in [brackets]; the app sets them in italics.
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+// Behind a proxy, run with NODE_USE_ENV_PROXY=1. With a cache folder, downloads are kept and reused. Needs `unzip`.
+// Words the translators supplied are kept in [brackets]; the app sets them in italics. Printed brackets are kept as ⟦ ⟧.
+// docs/bible-text.md says where the texts come from, how they were checked and why each correction below was made.
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 
-const SCROLL = 'https://raw.githubusercontent.com/scrollmapper/bible_databases/master/formats/json/';
-const OPEN = 'https://raw.githubusercontent.com/seven1m/open-bibles/master/';
 const KJV = 'https://raw.githubusercontent.com/farskipper/kjv/master/json/verses-1769.json';
+const KJV_EBIBLE = 'https://ebible.org/Scriptures/eng-kjv2006_usfm.zip'; // psalm titles
+const ASV = 'https://ebible.org/Scriptures/eng-asv_usfm.zip';
+const BSB = 'https://github.com/BSB-publishing/bsb2usfm/releases/download/v5.24/BSB_usfm.zip';
+const BSB_MASTER = 'https://bereanbible.com/bsb.txt'; // the publisher's plain text, to check against
 const SEFARIA = 'https://storage.googleapis.com/sefaria-export/json/Tanakh/';
+const JPS_SECOND = 'https://raw.githubusercontent.com/scrollmapper/bible_databases/master/formats/json/JPS.json';
 const OUT = new URL('../public/content/', import.meta.url);
 
-// Name and USFX code, in English order; the first 39 are the Old Testament.
+// Name and USFM code, in English order; the first 39 are the Old Testament.
 const BOOKS = `Genesis GEN,Exodus EXO,Leviticus LEV,Numbers NUM,Deuteronomy DEU,Joshua JOS,Judges JDG,Ruth RUT,1 Samuel 1SA,2 Samuel 2SA,1 Kings 1KI,2 Kings 2KI,1 Chronicles 1CH,2 Chronicles 2CH,Ezra EZR,Nehemiah NEH,Esther EST,Job JOB,Psalms PSA,Proverbs PRO,Ecclesiastes ECC,Song of Solomon SNG,Isaiah ISA,Jeremiah JER,Lamentations LAM,Ezekiel EZK,Daniel DAN,Hosea HOS,Joel JOL,Amos AMO,Obadiah OBA,Jonah JON,Micah MIC,Nahum NAM,Habakkuk HAB,Zephaniah ZEP,Haggai HAG,Zechariah ZEC,Malachi MAL,Matthew MAT,Mark MRK,Luke LUK,John JHN,Acts ACT,Romans ROM,1 Corinthians 1CO,2 Corinthians 2CO,Galatians GAL,Ephesians EPH,Philippians PHP,Colossians COL,1 Thessalonians 1TH,2 Thessalonians 2TH,1 Timothy 1TI,2 Timothy 2TI,Titus TIT,Philemon PHM,Hebrews HEB,James JAS,1 Peter 1PE,2 Peter 2PE,1 John 1JN,2 John 2JN,3 John 3JN,Jude JUD,Revelation REV`
   .split(',')
   .map((s) => /^(.*) (\w+)$/.exec(s).slice(1));
@@ -29,17 +35,66 @@ const JPS_OTHER = new Set(
     }),
 );
 
-const cache = process.argv[2];
-async function get(url, kind = 'json') {
-  const file = cache && `${cache}/${url.replace(/[^\w.]+/g, '_').slice(-150)}`;
-  let text = file && (await readFile(file, 'utf8').catch(() => null));
-  if (!text) {
+// Where the KJV copy stands alone against both the eBible.org and the CrossWire editions, theirs is used.
+const KJV_FIXES = {
+  'Genesis 31:47': ['Jegarsahadutha', 'Jegar-sahadutha'], 'Joshua 17:11': ['En-dor', 'Endor'], 'Joshua 19:19': ['Haphraim', 'Hapharaim'],
+  'Judges 6:11': ['Abiezrite', 'Abi-ezrite'], 'Judges 6:24': ['Abiezrites', 'Abi-ezrites'], 'Judges 6:34': ['Abiezer', 'Abi-ezer'], 'Judges 8:2': ['Abiezer', 'Abi-ezer'], 'Judges 8:32': ['Abiezrites', 'Abi-ezrites'],
+  '1 Samuel 6:9': ['smote us: it', 'smote us; it'], '1 Samuel 23:28': ['Selahammahlekoth', 'Sela-hammahlekoth'], '1 Samuel 30:30': ['Chorashan', 'Chor-ashan'], '1 Kings 19:16': ['Abelmeholah', 'Abel-meholah'],
+  ...Object.fromEntries(['18:17', '18:19', '18:26', '18:27', '18:28', '18:37', '19:4', '19:8'].map((v) => [`2 Kings ${v}`, ['Rabshakeh', 'Rab-shakeh']])),
+  '1 Chronicles 2:47': ['Gesham', 'Geshan'], '1 Chronicles 2:49': ['Achsa.', 'Achsah.', 'Achsa]', 'Achsah]'], '1 Chronicles 7:19': ['Shemidah', 'Shemida'], '1 Chronicles 11:28': ['Abiezer', 'Abi-ezer'],
+  '2 Chronicles 2:16': ['flotes', 'floats'], '2 Chronicles 17:7': ['Benhail', 'Ben-hail'], '2 Chronicles 17:8': ['Tobadonijah', 'Tob-adonijah'], '2 Chronicles 26:7': ['Gurbaal', 'Gur-baal'],
+  'Jeremiah 2:22': ['sope', 'soap'], 'Ezekiel 47:3': ['ancles', 'ankles'], 'Hosea 2:1': ['Ruhamah', 'Ru-hamah'], 'Malachi 3:2': ['sope', 'soap'], 'Acts 3:7': ['ancle', 'ankle'], 'Romans 4:18': ['many nations,', 'many nations;'],
+  'Exodus 38:28': ['seventy and five shekels', 'seventy and five [shekels]'],
+};
+
+// Slips in the digital copies of the 1917 Tanakh (English numbering).
+const JPS_FIXES = {
+  'Genesis 36:9': ['of a the', 'of the'], 'Genesis 49:6': ['not be not', 'not be'], 'Genesis 49:29': ['And be charged', 'And he charged'],
+  'Exodus 4:18': ['and unto my', 'and return unto my'], 'Exodus 6:3': ['‘the LORD’', 'יהוה'], 'Exodus 38:19': ['sockets four of', 'sockets four, of'],
+  'Leviticus 4:9': ['by kidneys', 'by the kidneys'], 'Leviticus 11:24': ['until even', 'until the even'], 'Leviticus 11:26': ['that to toucheth', 'that toucheth'],
+  'Deuteronomy 4:35': ['mightiest', 'mightest'], 'Deuteronomy 6:11': ['thou the didst', 'thou didst'], 'Deuteronomy 13:16': ['shall burn', 'shalt burn'], 'Deuteronomy 16:11': ['they gates', 'thy gates'],
+  'Judges 1:8': ['fought Jerusalem', 'fought against Jerusalem'], 'Judges 1:30': ['nor the:', 'nor the'], 'Judges 3:24': ['they, said', 'they said'], 'Judges 16:11': ['no work, hath', 'no work hath'], 'Judges 20:6': ['in Israel', 'in Israel.'],
+  '2 Samuel 15:14': ['or else', 'for else'], '1 Kings 18:18': ['And be answered', 'And he answered'], '1 Kings 20:36': ['heartened', 'hearkened'], '2 Kings 23:17': ['I see’', 'I see?’'],
+  '1 Chronicles 6:10': ['—:', '—'], '2 Chronicles 1:7': ['God, appear', 'God appear'],
+  '1 Chronicles 19:2': ['‘l will', '‘I will'], 'Ecclesiastes 1:1': ['WORDs', 'WORDS'],
+  'Job 32:22': ['me away', 'me away.'], 'Job 41:33': ['like who', 'like, who'],
+  'Psalms 77:1': ['an cry', 'and cry'], 'Psalms 89:10': ['didst scattered', 'didst scatter'],
+  'Isaiah 10:14': ['opened mouth', 'opened the mouth'], 'Isaiah 14:30': ['be slain', 'be slain.'], 'Isaiah 27:1': ['with is sore', 'with His sore'], 'Isaiah 45:10': ['father. ‘Wherefore', 'father: ‘Wherefore'], 'Isaiah 50:6': ['checks', 'cheeks'], 'Isaiah 55:7': ['abundantly pardon', 'abundantly pardon.'], 'Isaiah 66:12': ['river. And', 'river, And', 'river. and', 'river, and'],
+  'Jeremiah 23:6': ['called, the LORD', 'called, The LORD'], 'Jeremiah 23:31': ['use there', 'use their'], 'Jeremiah 23:40': ['be forgotten', 'be forgotten.'], 'Jeremiah 30:24': ['His heart In', 'His heart; In', 'His heart in', 'His heart; in'],
+  'Lamentations 3:30': ['smiteth him Let', 'smiteth him, Let', 'smiteth him let', 'smiteth him, let'], 'Ezekiel 24:11': ['be consumed', 'be consumed.'], 'Ezekiel 37:19': ['say into', 'say unto'], 'Daniel 2:23': ['who hath given', 'who hast given'],
+  'Zephaniah 1:18': ['make and end', 'make an end'], 'Zephaniah 3:2': ['not the voice', 'not to the voice'], 'Zechariah 7:6': ['when ye did drink', 'when ye drink'], 'Zechariah 8:14': ['LORD of host:', 'LORD of hosts:'], 'Zechariah 14:4': ['shall cleft', 'shall be cleft'],
+};
+
+/** Applies the corrections, each of which must fit exactly one place. */
+function correct(book, chapters, fixes) {
+  for (const [ref, pairs] of Object.entries(fixes)) {
+    const [, name, c, v] = /^(.+) (\d+):(\d+)$/.exec(ref);
+    if (name !== book) continue;
+    const text = chapters[c - 1][v - 1];
+    const at = pairs.findIndex((from, i) => i % 2 === 0 && text.split(from).length === 2);
+    if (at < 0) throw new Error(`Correction does not fit ${ref}: ${text}`);
+    chapters[c - 1][v - 1] = text.replace(pairs[at], () => pairs[at + 1]);
+  }
+  return chapters;
+}
+
+const cache = process.argv[2] ?? (await mkdtemp(`${tmpdir()}/bible-`));
+await mkdir(cache, { recursive: true });
+async function download(url) {
+  const file = `${cache}/${url.replace(/[^\w.]+/g, '_').slice(-150)}`;
+  if (!(await readFile(file).catch(() => null))) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-    text = await res.text();
-    if (file) await mkdir(cache, { recursive: true }).then(() => writeFile(file, text));
+    await writeFile(file, Buffer.from(await res.arrayBuffer()));
   }
-  return kind === 'json' ? JSON.parse(text) : text;
+  return file;
+}
+const get = async (url) => JSON.parse(await readFile(await download(url), 'utf8'));
+
+/** The USFM books in a zip file, by code. */
+async function books(url) {
+  const all = execFileSync('unzip', ['-p', await download(url), '*.usfm'], { maxBuffer: 2 ** 28, encoding: 'utf8' });
+  return new Map(all.split(/(?=\\id \w{3}\b)/).map((t) => [/\\id (\w+)/.exec(t)?.[1], t]));
 }
 const tidy = (s) => s.replace(/\s+/g, ' ').trim();
 const letters = (s) => s.toLowerCase().replace(/[^a-z]/g, '');
@@ -66,80 +121,58 @@ const flat = (data, book) => {
   return b.chapters.map((c) => c.verses.map((v) => tidy(v.text)));
 };
 
-/** Splits "A Psalm of David. The LORD is my shepherd" where the plain verse is known. */
-function titleBefore(text, verse) {
-  const [all, plain] = [letters(text), letters(verse)];
-  if (!plain || all === plain || !all.endsWith(plain)) return null;
-  let need = all.length - plain.length;
-  let i = 0;
-  while (need) if (/[a-z]/i.test(text[i++])) need--;
-  while (!/[a-z]/i.test(text[i]) && !/[‘“'"(]/.test(text[i])) i++;
-  return [text.slice(0, i).trim(), text.slice(i).trim()];
+/** USFM without notes, word tags and other marks inside the text; supplied words in [brackets]. */
+const plainUsfm = (text) =>
+  text
+    .replace(/\\(f|x|fe) .*?\\\1\*/gs, '')
+    .replace(/\\(\+?w) ([^|\\]*)(?:\|[^\\]*)?\\\1\*/g, '$2')
+    .replace(/\\ref ([^|\\]*)(?:\|[^\\]*)?\\ref\*/g, '$1');
+
+/** Chapters of plain verses, and psalm titles, from USFM. */
+function verses(usfm) {
+  const chapters = [];
+  const titles = {};
+  let title = false;
+  let v = 0;
+  const src = plainUsfm(usfm).replace(/\\\+?add\*/g, ']').replace(/\\\+?add /g, '[').replace(/\\qs \[?(.*?)\]?\\qs\*/g, '$1').replace(/\\\+?(nd|wj|sc|it|bd|tl)\b[ *]?/g, '');
+  // Each piece is a marker and the text after it.
+  for (const [, tag, body] of src.matchAll(/\\([a-z]+\d?)\s*([^\\]*)/g)) {
+    if (tag === 'c') chapters.push([]) && (v = 0);
+    else if (tag === 'v') {
+      const [, n, text] = /^(\d+)\s*(.*)$/s.exec(body);
+      title = false;
+      chapters.at(-1)[(v = Number(n)) - 1] = text;
+    } else if (tag === 'd') {
+      title = true;
+      if (v === 0) titles[chapters.length] = tidy(body);
+    } else if (/^(p|m|q\d?|qc|nb|pi\d?|b)$/.test(tag)) {
+      if (v && !title && body.trim()) chapters.at(-1)[v - 1] += ` ${body}`;
+    } else if (chapters.length && !/^(ms|s|is|qa)\d?$/.test(tag)) throw new Error(`Unknown marker \\${tag}`);
+  }
+  return { chapters: chapters.map((c) => Array.from(c, (t) => tidy(t ?? ''))), titles };
 }
 
 // ------------------------------------------------------------------ KJV
-function kjv(book, verses, withTitles) {
+function kjv(book, entries, ebible) {
   const name = book === 'Song of Solomon' ? "Solomon's Song" : book;
   const chapters = [];
-  for (const [ref, raw] of verses) {
+  for (const [ref, raw] of entries) {
     const m = /^(.+) (\d+):(\d+)$/.exec(ref);
-    if (m?.[1] === name) (chapters[m[2] - 1] ??= [])[m[3] - 1] = tidy(raw.replace(/^#\s*/, ''));
+    if (m?.[1] === name) (chapters[m[2] - 1] ??= [])[m[3] - 1] = tidy(raw.replace(/^#\s*/, '')).replace(/\b(our|your|their)'s\b/gi, '$1s');
   }
-  const titles = {};
-  if (book === 'Psalms')
-    flat(withTitles, book).forEach(([first], i) => {
-      const t = i !== 118 && titleBefore(first, chapters[i][0].replace(/[[\]]/g, ''));
-      if (t) titles[i + 1] = t[0].replaceAll('–', '-').replace(/\bLord\b/g, 'LORD');
-    });
-  return { chapters, titles };
+  return { chapters: correct(book, chapters, KJV_FIXES), titles: book === 'Psalms' ? verses(ebible).titles : {} };
 }
 
 // ------------------------------------------------------------------ ASV
-/** Bring [supplied words] over from a bracketed copy, wherever the wording around them agrees. */
-function withBrackets(clean, marked) {
-  const words = clean.split(' ');
-  const plain = marked.replace(/[[\]]/g, '').split(/\s+/);
-  if (words.length !== plain.length) return clean;
-  let on = false;
-  const italic = marked.split(/\s+/).map((w) => {
-    if (w.includes('[')) on = true;
-    const was = on;
-    if (w.includes(']')) on = false;
-    return was;
-  });
-  if (!words.every((w, i) => !italic[i] || letters(w) === letters(plain[i]))) return clean;
-  return words
-    .map((w, i) => {
-      if (!italic[i]) return w;
-      const [, core, tail] = /^(.*?)([.,;:?!]*)$/.exec(w);
-      return `${italic[i - 1] ? '' : '['}${core}${italic[i + 1] ? '' : ']'}${tail}`;
-    })
-    .join(' ');
-}
-
-function asv(book, all, zefania) {
-  const g = zefania.split(/<BIBLEBOOK /).find((b) => b.startsWith(`bnumber="${BOOKS.findIndex(([n]) => n === book) + 1}"`));
-  const marked = [...g.matchAll(/<CHAPTER.*?<\/CHAPTER>/gs)].map(([c]) => [...c.matchAll(/<VERS[^>]*>(.*?)<\/VERS>/gs)].map((v) => tidy(v[1].replace(/<[^>]+>/g, ''))));
-  const titles = {};
-  const chapters = flat(all, book).map((c, i) =>
-    c.map((v, j) => {
-      let text = v.replace(/\s*[א-ת]\s*[A-Z]+\.?\s*/, '') // the letters that head the parts of Psalm 119
-       .replace(/\[((?:Higgaion\. )?Selah)\]?/g, '$1');
-      const m = marked[i]?.[j];
-      if (book === 'Psalms' && j === 0 && m) {
-        const t = titleBefore(text, m.replace(/[[\]]/g, ''));
-        if (t) [titles[i + 1], text] = t;
-      }
-      const done = m ? withBrackets(text, m) : text;
-      // John 7:53-8:11 is bracketed as a whole; here brackets mean italics.
-      return done.split('[').length === done.split(']').length ? done : done.replace(/[[\]]/g, '');
-    }),
-  );
-  return { chapters, titles };
+function asv(usfm) {
+  // John 7:53-8:11 stands in brackets of its own.
+  const { chapters, titles } = verses(usfm.replace('\\v 53 [', '\\v 53 ⟦').replace(/(sin.*?no.*?more.*?\.)\]/, '$1⟧'));
+  // The letters that head the parts of Psalm 119, which stand at the end of the verse before.
+  return { chapters: chapters.map((c) => c.map((v) => tidy(v.replace(/\s*[א-ת]\s*[A-Z]+\.?\s*$/, '')))), titles };
 }
 
 // ------------------------------------------------------------------ JPS
-const HEBREW_LETTERS = 'ALEPH|BETH|GIMEL|DALETH|HE|VAV|ZAIN|HETH|TETH|IOD|YOD|CAPH|KAPH|LAMED|MEM|NUN|SAMECH|AIN|AYIN|PE|TZADE|TSADE|ZADE|KOPH|RESH|SHIN|SCHIN|SIN|TAU|TAV';
+const HEBREW_LETTERS = 'ALEPH|BETH|GIMEL|DALETH|HE|VAV|ZAIN|HETH|TETH|IOD|JOD|YOD|CAPH|KAPH|LAMED|MEM|NUN|SAMECH|AIN|AYIN|PE|TZADE|TSADE|ZADE|KOPH|RESH|SHIN|SCHIN|SIN|TAU|TAV';
 
 /** Both copies combined, still divided as in the Hebrew. */
 async function jpsHebrew(book, all) {
@@ -169,9 +202,11 @@ async function jpsHebrew(book, all) {
         .replace(/([a-z])’(?=[A-Z])/g, '$1’ ')
         .replace(/\bthe(?=LORD)/gi, '$& ')
         // Footnote letters run into the word they mark: "agotten".
-        .replace(/\b[a-z][a-z]+\b/g, (w) => (!known.has(w) && known.has(w.slice(1)) ? w.slice(1) : w));
+        .replace(/\b[a-z][a-z]+\b/g, (w) => (w !== 'the' && !known.has(w) && known.has(w.slice(1)) ? w.slice(1) : w))
+        .replace(/([.,;:!?—][’”']?)\s*\.\s*$/, '$1'); // a second full stop
       if (book === 'Psalms' && i === 118) t = t.replace(new RegExp(`^(${HEBREW_LETTERS})\\.\\s*|\\s*(${HEBREW_LETTERS})\\.?\\s*$`, 'g'), '');
-      return tidy(t).replace(/(^|[\s—(‘])'/g, '$1‘').replaceAll("'", '’');
+      return tidy(t).replace(/(^|[\s—(‘])'/g, '$1‘').replaceAll("'", '’')
+        .replace(/([.,;!?]) (?=[’”])/g, '$1').replace(/Selah ?\.$/, 'Selah').replace(', .', ',').replace('me,and', 'me, and').replace('ass’ s ', 'ass’s ').replace(/(?<=Beer|\bto)- (?=sheba|morrow)/, '-').replace(/(?<=\w)(\[?)‘(?=s\b)/, '$1’');
     });
     // Four of the Ten Commandments share a verse in Hebrew.
     return verses.flatMap((t) => (t.startsWith('Thou shalt not murder. ') ? t.split(/ (?=(?:Thou|Neither) shalt)/) : t));
@@ -241,6 +276,7 @@ function renumber(book, hebrew, model) {
       titles[n] = titles[n] ? `${x.t} ${titles[n]}` : x.t;
     }
   }
+  correct(book, chapters, JPS_FIXES);
   // Short psalm titles share the first verse in Hebrew too.
   for (const [n, title] of Object.entries(model.titles)) {
     if (titles[n]) continue;
@@ -251,50 +287,74 @@ function renumber(book, hebrew, model) {
 }
 
 // ------------------------------------------------------------------ BSB
-/** Paragraphs and poetry from USFX; section headings, cross-references and footnotes are left out. */
-function bsb(code, xml) {
-  const from = xml.indexOf(`<book id="${code}"`);
-  const src = xml
-    .slice(from, xml.indexOf('</book>', from))
-    .replace(/<f [^>]*>.*?<\/f>/gs, '')
-    .replace(/<s( [^>]*)?>.*?<\/s>/gs, '')
-    .replace(/<p sfm="(r|mt|ms|mr|qa)"[^>]*>.*?<\/p>/gs, '')
-    .replace(/<(h|id|toc)( [^>]*)?>.*?<\/\1>/gs, '')
-    .replace(/<\/?(w|ve|it)\b[^>]*>/g, '')
+/** Paragraphs and poetry from USFM; section headings, cross-references and footnotes are left out. */
+function bsb(usfm) {
+  const src = plainUsfm(usfm)
+    .replace(/ \. \. \./g, '')
+    .replace(/[[\]]/g, '')
+    .replace(/\s*—\s*/g, '—')
+    .replace(/\\\+?(add|wj|fv|it|nd)[ *]/g, '')
+    .replace(/’’(?=\s*\\c )/g, '') // closes a speech that goes on in the next chapter
+    .replace(/([a-zD][,.:])(?=[A-Za-z“‘])/g, '$1 ')
+    .replace('evenif', 'even if')
+    .replace(/([\w,?’]) ”/g, '$1”')
+    .replace(/([“‘]) (?=[A-Z])/g, '$1')
     .replace(/\s+(?=[,.;:?!])/g, '');
+  const psalms = usfm.startsWith('\\id PSA');
   const chapters = [];
   let para = null;
-  for (const [token, name, attrs] of src.matchAll(/<\/?([a-z]+)([^>]*)>|[^<]+/g)) {
-    if (!name) {
-      const t = token.replace(/\s+/g, ' ');
-      if (!t.trim()) continue;
-      if (!para) throw new Error(`Text outside a paragraph: ${t}`);
-      para.items.push({ t });
-    } else if (token.startsWith('</')) {
-      if (name === 'p' || name === 'q' || name === 'd') para = null;
-    } else if (name === 'c') chapters.push([]);
-    else if (name === 'd') chapters.at(-1).push((para = { kind: 'title', items: [] }));
-    else if (name === 'v' && para.kind === 'title') Object.assign(para, { kind: 'prose' }).items.push({ v: Number(/id="(\d+)"/.exec(attrs)[1]) });
-    else if (name === 'p' || name === 'q') {
-      if (name === 'q') para = { kind: 'poetry', level: Number(/level="(\d)"/.exec(attrs)?.[1] ?? 1) - 1, items: [] };
-      else if (attrs.includes('sfm="qr"')) para = { kind: 'poetry', level: 2, items: [] };
-      else para = { kind: 'prose', items: [] };
-      chapters.at(-1)?.push(para);
-    } else if (name === 'v') para.items.push({ v: Number(/id="(\d+)"/.exec(attrs)[1]) });
+  for (const [, tag, body] of src.matchAll(/\\([a-z]+\d?)[ \n]?([^\\]*)/g)) {
+    const add = (t) => t.trim() && para.items.push({ t: t.replace(/\s+/g, ' ') });
+    const start = (p) => chapters.at(-1).push((para = { ...p, items: [] }));
+    if (tag === 'c') chapters.push([]), (para = null);
+    else if (tag === 'd') {
+      if (/^Psalms \d+–\d+/.test(body)) continue; // heads a division of the Psalter
+      start({ kind: psalms ? 'title' : 'prose' }); // elsewhere it is part of a verse: Habakkuk 3:19, Zechariah 12:1
+      add(body);
+    } else if (tag === 'v') {
+      const [, n, text] = /^(\d+)\s*(.*)$/s.exec(body);
+      if (para.kind !== 'title') para.items.push({ v: Number(n) });
+      else para.verse = true;
+      add(text);
+    } else if (/^(p|m|pc|lf|li\d|q\d|qr)$/.test(tag)) {
+      const after = para?.verse;
+      start(tag === 'qr' ? { kind: 'poetry', level: 2 } : tag[0] === 'q' ? { kind: 'poetry', level: Number(tag[1]) - 1 } : { kind: 'prose' });
+      if (after) para.items.push({ v: 1 }); // a psalm's title carries the number of its first verse
+      add(body);
+    } else if (!/^(id|h|toc\d|mt\d|ms|s\d|r|b|qa)$/.test(tag)) throw new Error(`Unknown marker \\${tag}`);
   }
   // Verses the translators left out still have their numbers in the source.
   const all = chapters.map((c) => c.flatMap((p) => p.items));
   chapters.forEach((c, i) => {
     const gone = new Set(all[i].filter((it, j) => 'v' in it && !('t' in (all[i][j + 1] ?? {}))));
-    for (const p of c) p.items = p.items.filter((it) => !gone.has(it));
+    for (const p of c) {
+      p.items = p.items.filter((it) => !gone.has(it));
+      delete p.verse;
+    }
   });
   return chapters.map((c) => c.filter((p) => p.items.length));
 }
 
+/** Every verse must read exactly as in the publisher's own plain text. */
+function checkBsb(book, chapters, master) {
+  const squeeze = (t) => t.replace(/\s+/g, ' ').replace(/— (?=\S)/g, '—').trim(); // a dash may end a line
+  chapters.forEach((c, i) => {
+    const found = new Map();
+    let v = 1;
+    for (const p of c) {
+      for (const it of p.items) 'v' in it ? (v = it.v) : found.set(v, `${found.get(v) ?? ''}${it.t}`);
+      found.set(v, `${found.get(v) ?? ''} `);
+    }
+    const name = book === 'Psalms' ? 'Psalm' : book;
+    for (const [n, text] of found) if (squeeze(text) !== squeeze(master.get(`${name} ${i + 1}:${n}`) ?? '')) console.log(`BSB ${book} ${i + 1}:${n}\n  ${squeeze(text)}\n  ${master.get(`${name} ${i + 1}:${n}`)}`);
+  });
+}
+
 // ------------------------------------------------------------------
-const [verses, KJVT, ASV, JPS, zefania, usfx] = await Promise.all([
-  get(KJV).then(Object.entries), get(`${SCROLL}KJV.json`), get(`${SCROLL}ASV.json`), get(`${SCROLL}JPS.json`), get(`${OPEN}eng-asv.zefania.xml`, 'text'), get(`${OPEN}eng-bsb.usfx.xml`, 'text'),
+const [entries, KJVT, ASVB, BSBB, master, JPS] = await Promise.all([
+  get(KJV).then(Object.entries), books(KJV_EBIBLE), books(ASV), books(BSB), download(BSB_MASTER).then((f) => readFile(f, 'utf8')), get(JPS_SECOND),
 ]);
+const bsbVerses = new Map(master.split(/\r?\n/).map((l) => l.split('\t')));
 for (const v of ['kjv', 'asv', 'bsb', 'jps']) {
   await rm(new URL(`${v}/`, OUT), { recursive: true, force: true });
   await mkdir(new URL(`${v}/`, OUT), { recursive: true });
@@ -305,10 +365,12 @@ const save = (version, book, { chapters, titles = {} }) =>
     JSON.stringify({ book, translation: version, chapters, ...(Object.keys(titles).length && { titles }) }),
   );
 for (const [book, code] of BOOKS) {
-  const model = kjv(book, verses, KJVT);
+  const model = kjv(book, entries, KJVT.get(code));
   await save('KJV', book, model);
-  await save('ASV', book, asv(book, ASV, zefania));
-  await save('BSB', book, { chapters: bsb(code, usfx) });
+  await save('ASV', book, asv(ASVB.get(code)));
+  const chapters = bsb(BSBB.get(code));
+  checkBsb(book, chapters, bsbVerses);
+  await save('BSB', book, { chapters });
   if (TANAKH.includes(book)) await save('JPS', book, renumber(book, await jpsHebrew(book, JPS), model));
 }
 console.log('done');

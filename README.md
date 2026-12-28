@@ -58,9 +58,7 @@ Readings before the start date are kept, so a new year can be added at any time 
 
 The whole Bible is included in the KJV, ASV and BSB, and the Old Testament in the Tanakh (JPS 1917), all in the public domain. The Tanakh is only offered for readings wholly from the Old Testament. The ASV and BSB leave out 16 New Testament verses found in the KJV, such as Acts 8:37.
 
-The Tanakh's own Hebrew chapter and verse numbers are changed to the English ones, so a reference means the same text in every translation (Hebrew Bibles call Genesis 31:55 32:1).
-
-`node scripts/import-bible.mjs` rebuilds all of it from the sources.
+[docs/bible-text.md](docs/bible-text.md) says where each text comes from, how it was checked and what was corrected. `node scripts/import-bible.mjs` rebuilds all of it from the sources.
 
 ## Places and previews
 
