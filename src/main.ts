@@ -340,11 +340,18 @@ function renderPlan(): void {
       const li = document.createElement('li');
       const b = document.createElement('button');
       const when = document.createElement('span');
-      when.textContent = [i === reading && 'Your place', i === current && due && 'Current', dateLabel(schedule, i)].filter(Boolean).join(' · ');
-      li.classList.toggle('here', i === reading);
+      when.textContent = [i === current && due && 'Current', dateLabel(schedule, i)].filter(Boolean).join(' · ');
       const name = document.createElement('b');
       name.textContent = r.title ?? r.passage;
       b.append(name, ...(r.title ? [Object.assign(document.createElement('i'), { textContent: r.passage })] : []), when);
+      if (i === reading) {
+        // The ribbon that marks your place.
+        const ribbon = Object.assign(document.createElement('em'), { title: 'Your place' });
+        ribbon.setAttribute('role', 'img');
+        ribbon.setAttribute('aria-label', 'Your place');
+        b.prepend(ribbon);
+        li.className = 'here';
+      }
       b.onclick = () => {
         $<HTMLDialogElement>('plan').close();
         void openReading(i);
