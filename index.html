@@ -59,22 +59,24 @@
         <h2 id="plan-title">Reading plan</h2>
         <form method="dialog"><button>Close</button></form>
       </header>
-      <ol id="plan-list"></ol>
-      <footer id="notices">
-        <h3>About the Bible text</h3>
-        <ul>
-          <li><strong>KJV:</strong> King James Version, 1769 text. Checked against the editions of <a href="https://ebible.org" target="_blank" rel="noopener">eBible.org</a> and CrossWire.</li>
-          <li><strong>ASV:</strong> American Standard Version, 1901. From eBible.org.</li>
-          <li><strong>BSB:</strong> Berean Standard Bible. From the publisher, <a href="https://bereanbible.com" target="_blank" rel="noopener">bereanbible.com</a>.</li>
-          <li><strong>Tanakh:</strong> Jewish Publication Society, 1917. From <a href="https://www.sefaria.org" target="_blank" rel="noopener">Sefaria</a>, checked against Wikisource and eBible.org.</li>
-        </ul>
-        <p>These four are in the public domain. <a href="https://github.com/clarktlaugh/kwdbr/blob/main/docs/bible-text.md" target="_blank" rel="noopener">Sources and corrections in full</a></p>
-        <p>
-          Scripture quotations marked “ESV” are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing
-          ministry of Good News Publishers. Used by permission. All rights reserved.
-          <a href="https://www.esv.org" target="_blank" rel="noopener">esv.org</a>
-        </p>
-      </footer>
+      <div class="scroll">
+        <ol id="plan-list"></ol>
+        <footer id="notices">
+          <h3>About the Bible text</h3>
+          <ul>
+            <li><strong>KJV:</strong> King James Version, 1769 text. Checked against the editions of <a href="https://ebible.org" target="_blank" rel="noopener">eBible.org</a> and CrossWire.</li>
+            <li><strong>ASV:</strong> American Standard Version, 1901. From eBible.org.</li>
+            <li><strong>BSB:</strong> Berean Standard Bible. From the publisher, <a href="https://bereanbible.com" target="_blank" rel="noopener">bereanbible.com</a>.</li>
+            <li><strong>Tanakh:</strong> Jewish Publication Society, 1917. From <a href="https://www.sefaria.org" target="_blank" rel="noopener">Sefaria</a>, checked against Wikisource and eBible.org.</li>
+          </ul>
+          <p>These four are in the public domain. <a href="https://github.com/clarktlaugh/kwdbr/blob/main/docs/bible-text.md" target="_blank" rel="noopener">Sources and corrections in full</a></p>
+          <p>
+            Scripture quotations marked “ESV” are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing
+            ministry of Good News Publishers. Used by permission. All rights reserved.
+            <a href="https://www.esv.org" target="_blank" rel="noopener">esv.org</a>
+          </p>
+        </footer>
+      </div>
     </dialog>
 
     <dialog id="apps" aria-labelledby="apps-title">
@@ -82,15 +84,17 @@
         <h2 id="apps-title">Desktop app</h2>
         <form method="dialog"><button>Close</button></form>
       </header>
-      <p>The same desk and the same reading plan, in its own window. Every translation but the ESV works offline.</p>
-      <div class="downloads">
-        <a href="/download/mac" id="dl-mac"><strong>Download for Mac</strong><span>macOS 12 or later, Apple silicon and Intel</span></a>
-        <a href="/download/windows" id="dl-win"><strong>Download for Windows</strong><span>Windows 10 or later, 64-bit</span></a>
+      <div class="scroll">
+        <p>The same desk and the same reading plan, in its own window. Every translation but the ESV works offline.</p>
+        <div class="downloads">
+          <a href="/download/mac" id="dl-mac"><strong>Download for Mac</strong><span>macOS 12 or later, Apple silicon and Intel</span></a>
+          <a href="/download/windows" id="dl-win"><strong>Download for Windows</strong><span>Windows 10 or later, 64-bit</span></a>
+        </div>
+        <h3>First launch</h3>
+        <p>These builds are not signed with a paid developer certificate, so your computer will ask you to confirm once.</p>
+        <p><strong>Mac:</strong> open the app, dismiss the warning, then go to System Settings → Privacy &amp; Security and choose Open Anyway.</p>
+        <p><strong>Windows:</strong> on the SmartScreen notice, choose More info, then Run anyway.</p>
       </div>
-      <h3>First launch</h3>
-      <p>These builds are not signed with a paid developer certificate, so your computer will ask you to confirm once.</p>
-      <p><strong>Mac:</strong> open the app, dismiss the warning, then go to System Settings → Privacy &amp; Security and choose Open Anyway.</p>
-      <p><strong>Windows:</strong> on the SmartScreen notice, choose More info, then Run anyway.</p>
     </dialog>
 
     <dialog id="home" aria-labelledby="home-title">
@@ -98,20 +102,22 @@
         <h2 id="home-title">Add to Home Screen</h2>
         <form method="dialog"><button>Close</button></form>
       </header>
-      <p>Open the Bible from its own icon, with the whole screen for the page. Every translation but the ESV works offline.</p>
-      <button type="button" id="home-add" hidden>Add to Home Screen</button>
-      <div id="home-apple" hidden>
-        <ol>
-          <li>Tap the Share button, a square with an arrow pointing up. If you don’t see it, tap ••• first.</li>
-          <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
-          <li>Tap <strong>Add</strong>.</li>
+      <div class="scroll">
+        <p>Open the Bible from its own icon, with the whole screen for the page. Every translation but the ESV works offline.</p>
+        <button type="button" id="home-add" hidden>Add to Home Screen</button>
+        <div id="home-apple" hidden>
+          <ol>
+            <li>Tap the Share button, a square with an arrow pointing up. If you don’t see it, tap ••• first.</li>
+            <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+            <li>Tap <strong>Add</strong>.</li>
+          </ol>
+          <p>The app keeps its own place. If you have already started reading here, choose your reading once from the Reading plan there.</p>
+        </div>
+        <ol id="home-android" hidden>
+          <li>Open your browser’s menu, usually ⋮ in the corner.</li>
+          <li>Choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
         </ol>
-        <p>The app keeps its own place. If you have already started reading here, choose your reading once from the Reading plan there.</p>
       </div>
-      <ol id="home-android" hidden>
-        <li>Open your browser’s menu, usually ⋮ in the corner.</li>
-        <li>Choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
-      </ol>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

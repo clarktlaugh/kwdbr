@@ -58,10 +58,12 @@ button:disabled { opacity: 0.35; cursor: default; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; opacity: 0; visibility: hidden; transition: opacity 0.3s, visibility 0s 0.3s; }
 #toast.on { opacity: 1; visibility: visible; transition: opacity 0.3s; }
 
-dialog { width: min(560px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 48px)); padding: 0 26px 24px; background: #1a110b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+dialog { width: min(560px, calc(100vw - 32px)); max-height: min(720px, calc(100dvh - 48px)); padding: 0; background: #1a110b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 dialog::backdrop { background: #050302b0; }
-/* What scrolls under the header fades out along its lower edge. */
-dialog header { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: center; margin: 0 -26px; padding: 14px 26px 22px; background: linear-gradient(#1a110b calc(100% - 26px), #1a110b00); }
+dialog[open] { display: flex; flex-direction: column; }
+dialog header { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 14px 26px 0; }
+/* Only this part scrolls, fading out below the header. */
+dialog .scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px 26px 24px; mask-image: linear-gradient(#0000, #000 22px); -webkit-mask-image: linear-gradient(#0000, #000 22px); }
 dialog h2 { margin: 0; font: 400 30px/1.2 var(--display); }
 dialog h3 { margin: 22px 0 4px; font-size: 18px; }
 dialog p { margin: 0 0 10px; }
