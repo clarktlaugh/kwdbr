@@ -12,7 +12,7 @@ export interface Place {
   day: string;
 }
 
-const KEY = 'place';
+const KEY = 'place-2027'; // places saved before the 2027 plan was settled would skip its first week
 
 export function loadPlace(store: Pick<Storage, 'getItem'>): Place | null {
   try {

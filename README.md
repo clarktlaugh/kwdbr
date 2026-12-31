@@ -11,8 +11,8 @@ An open Bible on a stone desk, lit by a candle and turned to the current reading
   "title": "Genesis",
   "podcast": "https://www.youtube.com/playlist?list=YOUR_PLAYLIST",
   "readings": [
-    { "date": "2027-01-01", "passage": "Genesis 1" },
-    { "date": "2027-01-08", "passage": "Genesis 2" }
+    { "date": "2027-01-03", "passage": "Genesis 1-11" },
+    { "date": "2027-01-10", "passage": "Genesis 1" }
   ]
 }
 ```

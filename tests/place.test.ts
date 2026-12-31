@@ -43,7 +43,7 @@ describe('the reader’s place', () => {
     savePlace(store, at(2));
     expect(loadPlace(store)).toEqual(at(2));
     for (const bad of ['{oops', '7', '{"word":3}']) {
-      m.set('place', bad);
+      m.set('place-2027', bad);
       expect(loadPlace(store)).toBeNull();
     }
   });
