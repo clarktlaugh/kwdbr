@@ -56,9 +56,10 @@ function compose(index: number, text: Passage): Chapter {
     index,
     passage: text,
     pages: typeset(text, Math.min(110, settings.fontSize / unit), measure, desk.single ? desk.frame : undefined),
-    textures: new PageTextures(desk.renderer),
+    // Those on show or fading out, and those made ready by show().
+    textures: new PageTextures(desk.renderer, desk.single ? 5 : 8),
     spreads: desk.single ? typeset(text, 44, measure) : [],
-    lying: new PageTextures(desk.renderer),
+    lying: new PageTextures(desk.renderer, 4),
   };
   c.textures.reset(c.pages, unit);
   c.lying.reset(c.spreads, unit);
@@ -74,10 +75,18 @@ let chapter: Chapter | null = null;
 /** The readings before and after, made ready while the reader is at that end of this one. */
 let near: { [dir in 1 | -1]?: Chapter } = {};
 
+/** The chapter before this one, whose last page may still be fading out. */
+let leaving: Chapter | null = null;
+
 /** Makes a chapter the one being read. */
 function adopt(next: Chapter): void {
-  const old = [chapter, near[1], near[-1]].filter((c) => c && c !== next) as Chapter[];
-  setTimeout(() => old.forEach(discard), 2000); // the last page may still be fading out
+  for (const c of [leaving, near[1], near[-1]]) if (c && c !== next) discard(c);
+  const last = (leaving = chapter);
+  setTimeout(() => {
+    if (!last || leaving !== last) return;
+    discard(last);
+    leaving = null;
+  }, 2000);
   near = {};
   chapter = next;
   ({ index: reading, passage, pages } = next);
@@ -128,6 +137,7 @@ function open(left: number, right: number, glide = false): void {
   desk.setPages(textures.get(left), textures.get(right), marker(pages, right), glide);
 }
 
+let settling = 0;
 function show(glide = false, fade = false): void {
   const { textures, lying, spreads } = chapter!;
   if (desk.single) {
@@ -137,9 +147,11 @@ function show(glide = false, fade = false): void {
   } else open(page, page + 1, glide);
   controls();
   remember();
-  setTimeout(() => {
+  // Once the reader pauses: tapping quickly through the pages only draws those it comes to.
+  clearTimeout(settling);
+  settling = window.setTimeout(() => {
     if (busy || chapter?.textures !== textures) return;
-    textures.settle(page);
+    textures.prepare(desk.single ? [page + 1, page + 2, page - 1] : [page + 2, page + 3, page - 1, page - 2]);
     prepareBoth();
   }, 60);
 }

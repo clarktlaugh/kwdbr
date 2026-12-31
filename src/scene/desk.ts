@@ -233,7 +233,7 @@ export class Desk {
     if (marker) this.ribbon.set(marker, glide);
     this.shown = fade && !reduced.matches ? 0 : 1;
     for (const { uniforms: u } of [this.pageL, this.pageR]) {
-      u.tBefore.value = u.tText.value;
+      u.tBefore.value = this.shown < 1 ? u.tText.value : this.blank;
       u.uShown.value = this.shown;
     }
     this.pageL.uniforms.tText.value = this.pageR.uniforms.tFacing.value = left ?? this.blank;
@@ -283,6 +283,7 @@ export class Desk {
     if (this.shown < 1) {
       this.shown = Math.min(1, this.shown + dt / 0.22);
       this.pageL.uniforms.uShown.value = this.pageR.uniforms.uShown.value = this.shown;
+      if (this.shown === 1) this.pageL.uniforms.tBefore.value = this.pageR.uniforms.tBefore.value = this.blank; // the old page may go now
     }
     this.ribbon.step(dt, reduced.matches);
     this.flicker();
