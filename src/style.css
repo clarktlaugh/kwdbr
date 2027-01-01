@@ -68,11 +68,11 @@ dialog::backdrop { background: #050302b0; }
 dialog[open] { display: flex; flex-direction: column; }
 dialog header { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 14px 26px 0; }
 dialog header form { display: flex; align-items: center; min-height: 44px; }
-dialog header button { position: relative; min-height: 0; padding: 3px 14px 4px; color: #140c06; background: var(--flame); border-radius: 5px; }
-dialog header button::after { content: ''; position: absolute; inset: -8px; } /* room for a finger */
-dialog header button:hover { background: #ffc676; }
-dialog header button:focus-visible { outline-color: var(--ink); outline-offset: 2px; border-radius: 5px; }
-dialog .scroll:focus { outline: none; }
+dialog header button, #bar #close { position: relative; min-width: 0; min-height: 0; padding: 3px 14px 4px; color: #140c06; background: var(--flame); border-radius: 5px; }
+dialog header button::after, #close::after { content: ''; position: absolute; inset: -8px; } /* room for a finger */
+dialog header button:hover, #bar #close:hover { background: #ffc676; }
+dialog header button:focus-visible, #close:focus-visible { outline-color: var(--ink); outline-offset: 2px; border-radius: 5px; }
+dialog .scroll:focus, #bar:focus { outline: none; }
 /* Only this part scrolls, fading out below the header. */
 dialog .scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 22px 26px 24px; mask-image: linear-gradient(#0000, #000 22px); -webkit-mask-image: linear-gradient(#0000, #000 22px); }
 dialog h2 { margin: 0; font: 400 30px/1.2 var(--display); }
@@ -108,6 +108,7 @@ dialog a { color: var(--flame); }
 @media (max-width: 640px) {
   #bar { gap: 6px; padding: 0 6px; }
   #bar button { min-width: 38px; padding: 0 5px; }
+  #bar #close { padding: 3px 9px 4px; }
   #folio { min-width: 52px !important; }
   #size, #bar .podcast { display: none; }
   #desk { flex-direction: column; align-items: center; }
@@ -118,6 +119,7 @@ dialog a { color: var(--flame); }
 @media (max-width: 385px) {
   #bar { gap: 0; padding: 0 2px; }
   #bar button { min-width: 34px; padding: 0 4px; }
+  #bar #close { margin-left: 4px; padding: 3px 7px 4px; }
   #bar select { max-width: 74px; padding-left: 4px; }
 }
 
@@ -142,3 +144,4 @@ dialog a { color: var(--flame); }
     background: var(--ground);
   }
 }
+@media (max-width: 340px) { #bar button { min-width: 28px; } }
