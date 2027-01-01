@@ -504,7 +504,7 @@ function resizeText(dir: 1 | -1): void {
 
 $('open').onclick = () => {
   zoomTo(1);
-  $('close').focus({ preventScroll: true });
+  $('bar').focus({ preventScroll: true }); // Tab goes on to Close
 };
 $('close').onclick = () => {
   zoomTo(0);
