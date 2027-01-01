@@ -526,6 +526,7 @@ for (const b of document.querySelectorAll<HTMLElement>('[data-dialog]'))
     const d = $<HTMLDialogElement>(b.dataset.dialog!);
     if (d.id === 'plan') renderPlan();
     d.showModal();
+    d.querySelector<HTMLElement>('.scroll')!.focus({ preventScroll: true }); // the arrow keys scroll it at once
     d.querySelector('.here')?.scrollIntoView({ block: 'center' });
   };
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => e.target === d && d.close());
