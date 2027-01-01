@@ -123,7 +123,8 @@ export async function storedPassage(asked: Version, reference: string, book: (v:
 
 /**
  * Parses the ESV API's plain text. Verse numbers are "[n]"; prose paragraphs are
- * separated by blank lines; poetry lines are indented by four or more spaces.
+ * separated by blank lines and indented by two spaces; poetry lines by four or eight. A paragraph
+ * that follows poetry has both, six in all.
  */
 export function parseEsvText(text: string, ref: Reference): Para[] {
   const paras: Para[] = [chapterPara(ref.book, ref.startChapter)];
@@ -137,7 +138,7 @@ export function parseEsvText(text: string, ref: Reference): Para[] {
       continue;
     }
     const indent = /^ */.exec(line)![0].length;
-    const poetry = indent >= 4;
+    const poetry = indent >= 4 && indent % 4 === 0;
     if (poetry) open = null;
     if (ref.book === 'Psalms') {
       // "Beth" and the other letters that head the parts of Psalm 119.

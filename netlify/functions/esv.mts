@@ -22,6 +22,8 @@ const OPTIONS = {
   'indent-paragraphs': '2',
   'indent-poetry': 'true',
   'indent-poetry-lines': '4',
+  'indent-declares': '8',
+  'indent-psalm-doxology': '4',
   'line-length': '0',
 };
 
@@ -46,12 +48,6 @@ export default async (req: Request) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return ((await res.json()) as { passages?: string[] }).passages ?? [];
   };
-  // TEMPORARY, previews only
-  const raw = new URL(req.url).searchParams.get('raw');
-  if (raw && new URL(req.url).hostname.startsWith('deploy-preview-')) {
-    const r = await fetch(`https://api.esv.org/v3/passage/${raw === 'html' ? 'html' : 'text'}/?${new URLSearchParams({ q: passage, ...OPTIONS })}`, { headers: { authorization: `Token ${key}` } });
-    return new Response(await r.text(), { status: r.status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
-  }
   const sections = parseSections(passage).map((s) => ({ ...s, refs: s.refs.flatMap(singly) }));
   const refs = sections.flatMap((s) => s.refs);
   let texts: string[];
