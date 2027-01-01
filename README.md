@@ -52,7 +52,7 @@ Readings before the start date are kept, so a new year can be added at any time 
 
 "Add to phone" at the top of the desk shows how to add it, or on Android asks for it directly. Once added it opens full screen and offline, except for the ESV. `public/manifest.webmanifest` names it, and the icons in `public/icons` are drawn from `art/icon.svg`.
 
-`src/sw.js` keeps the app, the schedule and the books in the plan on the device, for visitors in a browser too. After a deploy, a visitor's next opening still shows the version they have while the new one downloads; the one after that shows the new one. Schedule and podcast changes are not held back like this.
+`src/sw.js` keeps the app, the schedule and the books in the plan on the device, for visitors in a browser too. A running app looks for a new version when it is opened, every ten minutes, and when its tab is returned to. Once the new one has downloaded, "New version: refresh" appears at the top of the desk; otherwise it is there at the next opening. The desktop app looks once an hour for a newer GitHub release and offers "New version: download". Nothing reloads by itself. Schedule and podcast changes come through without either.
 
 ## The Bible text
 

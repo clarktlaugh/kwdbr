@@ -52,13 +52,16 @@ function darkOpening(): void {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'apple-touch-startup-image', href: canvas.toDataURL() }));
 }
 
-/** Keeps the app on the device, and brings in a new version once the reader is away from the page. */
-export async function keepApp(reading: () => boolean): Promise<void> {
+/** Keeps the app on the device, and fetches each new version behind it. Calls `fresh` when one is ready to be opened. */
+export async function keepApp(fresh: () => void): Promise<void> {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   if (installed) void navigator.storage?.persist?.();
   const sw = navigator.serviceWorker;
-  let replaced = false;
-  if (sw.controller) sw.addEventListener('controllerchange', () => (replaced = true));
+  let kept = !!sw.controller; // on a first visit the worker taking over is nothing new
+  sw.addEventListener('controllerchange', () => {
+    if (kept) fresh();
+    kept = true;
+  });
 
   const registration = await sw.register('/sw.js');
   // This page has everything it needs by now, so a new version may take over behind it.
@@ -72,15 +75,15 @@ export async function keepApp(reading: () => boolean): Promise<void> {
   registration.addEventListener('updatefound', () => takeOver(registration.installing));
 
   // Registering again does not look for a new version by itself, and browsers may put off doing so.
-  if (sw.controller) registration.update().catch(() => {}); // offline; there will be another chance
-  let checked = Date.now();
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) return;
-    if (replaced && !reading() && !document.querySelector('dialog[open]')) return location.reload();
-    if (Date.now() - checked < 3_600_000) return;
-    checked = Date.now();
-    registration.update().catch(() => {});
-  });
+  let asked = 0;
+  const ask = () => {
+    if (document.hidden || Date.now() - asked < 60_000) return;
+    asked = Date.now();
+    registration.update().catch(() => {}); // offline; there will be another chance
+  };
+  if (kept) ask();
+  setInterval(ask, 10 * 60_000);
+  document.addEventListener('visibilitychange', ask);
 }
 
 /** Every book in the plan, in the reader's translation and in the KJV that stands in for it. */

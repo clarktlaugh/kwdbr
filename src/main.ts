@@ -13,6 +13,7 @@ import type { Marker } from './scene/ribbon';
 import { loadPlace, locate, mayPass, resume, savePlace, type Place } from './place';
 import { FONT, loadSettings, saveSettings, storage } from './settings';
 import { BODY, pageOfWord, typeset, type Page } from './typeset';
+import { offerRefresh, watchReleases } from './update';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const settings = loadSettings(storage());
@@ -277,7 +278,7 @@ function toast(message: string): void {
   $('toast').textContent = message;
   $('toast').classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => $('toast').classList.remove('on'), 6000);
+  toastTimer = window.setTimeout(() => $('toast').classList.remove('on'), Math.max(6000, message.length * 100));
 }
 
 function mirrorText(p: Passage): void {
@@ -593,8 +594,8 @@ async function start(): Promise<void> {
   setInterval(newDay, 60_000);
   addEventListener('focus', newDay);
   document.addEventListener('visibilitychange', () => document.hidden || newDay());
-  if (isNative) return; // all of it is on the computer already
-  keepApp(isReading).catch(console.error);
+  if (isNative) return void watchReleases(toast).catch(console.error); // all of it is on the computer already
+  keepApp(offerRefresh).catch(console.error);
   keepForOffline();
 }
 

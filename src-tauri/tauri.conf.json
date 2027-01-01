@@ -14,7 +14,7 @@
       { "title": "Daily Bible Reading", "width": 1280, "height": 820, "minWidth": 380, "minHeight": 560, "center": true, "backgroundColor": "#0b0705" }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost blob: https://kwdbr.netlify.app"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost blob: https://kwdbr.netlify.app https://api.github.com"
     }
   },
   "bundle": {
