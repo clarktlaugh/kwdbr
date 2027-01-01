@@ -5,7 +5,7 @@ import { validateSchedule, type Reading, type Schedule } from './schedule';
 export const isNative = '__TAURI_INTERNALS__' in window;
 
 /** The desktop app reads the live site so schedule changes reach it without a new release. */
-const SITE = isNative ? (import.meta.env.VITE_SITE_ORIGIN ?? 'https://kwdbr.netlify.app') : '';
+export const SITE = isNative ? (import.meta.env.VITE_SITE_ORIGIN ?? 'https://kwdbr.netlify.app') : '';
 
 async function getJson<T>(url: string, timeout = 15000): Promise<T> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
