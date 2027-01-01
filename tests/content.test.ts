@@ -164,6 +164,10 @@ describe('ESV text', () => {
       { kind: 'prose', items: [{ v: 1 }, { t: 'Next chapter. ' }] },
     ]);
   });
+  it('sets a paragraph after ESV poetry as prose', () => {
+    const text = '    [27] A line,\n        an answer.\n    \n    \n      [28] And then prose. [29] More of it.\n\n';
+    expect(parseEsvText(text, parseReference('Genesis 1:27-29')).map((p) => p.kind)).toEqual(['chapter', 'poetry', 'poetry', 'prose']);
+  });
   it('knows psalm titles, and leaves out the letters of Psalm 119', () => {
     const lines = (...l: string[]) => l.join('\n');
     const [three, four] = parseSections('Psalm 3-4')[0].refs.flatMap(singly);

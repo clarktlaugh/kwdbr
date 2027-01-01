@@ -22,6 +22,8 @@ const OPTIONS = {
   'indent-paragraphs': '2',
   'indent-poetry': 'true',
   'indent-poetry-lines': '4',
+  'indent-declares': '8',
+  'indent-psalm-doxology': '4',
   'line-length': '0',
 };
 
